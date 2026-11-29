@@ -24,6 +24,12 @@ import Configuracoes from './pages/Configuracoes'
 import TabelaPrecos from './pages/TabelaPrecos'
 import Financial from './pages/Financial'
 import Estoque from './pages/Estoque'
+import { ConnectRoute } from '@/components/connect/ConnectShell'
+import ConnectHome from './pages/connect/ConnectHome'
+import ConnectConfiguracoesPage from './pages/connect/configuracoes'
+import ConnectTreinarPage from './pages/connect/treinar'
+import ConnectSimuladorPage from './pages/connect/simulador'
+import ConnectControlePage from './pages/connect/controle'
 
 const App = () => (
   <BrowserRouter>
@@ -53,6 +59,13 @@ const App = () => (
               <Route path="/estoque" element={<Estoque />} />
               <Route path="/configuracoes" element={<Configuracoes />} />
             </Route>
+          </Route>
+          <Route element={<ConnectRoute />}>
+            <Route path="/connect" element={<ConnectHome />} />
+            <Route path="/connect/configuracoes" element={<ConnectConfiguracoesPage />} />
+            <Route path="/connect/treinar" element={<ConnectTreinarPage />} />
+            <Route path="/connect/simulador" element={<ConnectSimuladorPage />} />
+            <Route path="/connect/controle" element={<ConnectControlePage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

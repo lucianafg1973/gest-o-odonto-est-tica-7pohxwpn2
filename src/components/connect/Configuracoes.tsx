@@ -1,0 +1,217 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Loader2, Save, Image as ImageIcon, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import { useToast } from '@/hooks/use-toast'
+import {
+  getConnectSettings,
+  updateConnectSettings,
+  type ConnectSettingsRecord,
+} from '@/services/connect'
+
+/* =====================================================================
+ * CONFIGURAÇÕES do Connect — apresentação padrão editável, pausa geral
+ * e logo_url editável (troca de logomarca sem código).
+ * ===================================================================== */
+
+export function Configuracoes() {
+  const { toast } = useToast()
+  const [s, setS] = useState<ConnectSettingsRecord | null>(null)
+  const [assistantName, setAssistantName] = useState('')
+  const [greeting, setGreeting] = useState('')
+  const [logoUrl, setLogoUrl] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(true)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const rec = await getConnectSettings()
+      setS(rec)
+      setAssistantName(rec?.assistant_name || 'Geovanna')
+      setGreeting(
+        rec?.default_greeting ||
+          'Olá! Tudo bem? Sou a Geovanna, assistente da Dra. Luciana Granja. Como posso te ajudar?',
+      )
+      setLogoUrl(rec?.logo_url || '')
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao carregar configurações',
+        description: String(err?.message || err),
+        variant: 'destructive',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }, [toast])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const save = async () => {
+    if (!s) return
+    setSaving(true)
+    try {
+      const rec = await updateConnectSettings({
+        assistant_name: assistantName.trim() || 'Geovanna',
+        default_greeting: greeting.trim(),
+        logo_url: logoUrl.trim(),
+      })
+      setS(rec)
+      toast({ title: 'Configurações salvas' })
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar',
+        description: String(err?.message || err),
+        variant: 'destructive',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 text-[#49392F]/60 py-8 justify-center">
+        <Loader2 className="w-5 h-5 animate-spin" /> Carregando…
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6 max-w-2xl">
+      <header>
+        <h2 className="text-xl font-serif-title font-bold text-[#49392F]">Configurações</h2>
+        <p className="text-sm text-[#49392F]/70">
+          Apresentação da Geovanna, pausa geral e logomarca do Connect.
+        </p>
+      </header>
+
+      {/* Pausa geral */}
+      <Card className="bg-white border-[#D8C4AA]">
+        <CardContent className="p-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="font-semibold text-[#49392F]">Pausa geral da IA</p>
+            <p className="text-xs text-[#49392F]/60">
+              Quando ativa, a Geovanna não responde a nenhum contato (o cliente recebe a orientação
+              de transferência humana).
+            </p>
+          </div>
+          <Switch
+            checked={!!s?.ai_paused}
+            onCheckedChange={async (v) => {
+              try {
+                const rec = await updateConnectSettings({ ai_paused: v })
+                setS(rec)
+                toast({ title: v ? 'IA em pausa geral' : 'IA retomada' })
+              } catch (err: any) {
+                toast({
+                  title: 'Erro',
+                  description: String(err?.message || err),
+                  variant: 'destructive',
+                })
+              }
+            }}
+            aria-label="Pausa geral da IA"
+          />
+        </CardContent>
+      </Card>
+
+      {/* Apresentação */}
+      <Card className="bg-white border-[#D8C4AA]">
+        <CardContent className="p-4 space-y-4">
+          <p className="font-semibold text-[#49392F]">Apresentação padrão</p>
+          <div className="grid gap-1.5">
+            <Label htmlFor="cfg-nome">Nome da assistente</Label>
+            <Input
+              id="cfg-nome"
+              value={assistantName}
+              onChange={(e) => setAssistantName(e.target.value)}
+              className="bg-[#F5F0E7] border-[#D8C4AA]"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="cfg-greeting">Mensagem de apresentação</Label>
+            <Textarea
+              id="cfg-greeting"
+              value={greeting}
+              onChange={(e) => setGreeting(e.target.value)}
+              rows={3}
+              className="bg-[#F5F0E7] border-[#D8C4AA]"
+            />
+            <p className="text-[11px] text-[#49392F]/50">
+              Sugestão: "Olá! Tudo bem? Sou a Geovanna, assistente da Dra. Luciana Granja. Como
+              posso te ajudar?"
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Logomarca */}
+      <Card className="bg-white border-[#D8C4AA]">
+        <CardContent className="p-4 space-y-4">
+          <p className="font-semibold text-[#49392F]">Logomarca do Connect</p>
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-xl border border-[#D8C4AA] bg-[#F5F0E7] flex items-center justify-center overflow-hidden shrink-0">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt="Logomarca do Connect"
+                  width={64}
+                  height={64}
+                  className="object-contain"
+                />
+              ) : (
+                <ImageIcon className="w-6 h-6 text-[#D8C4AA]" />
+              )}
+            </div>
+            <div className="flex-1 grid gap-1.5">
+              <Label htmlFor="cfg-logo">URL da logomarca</Label>
+              <Input
+                id="cfg-logo"
+                type="url"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://…"
+                className="bg-[#F5F0E7] border-[#D8C4AA]"
+              />
+            </div>
+            {logoUrl && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Remover logomarca"
+                onClick={() => setLogoUrl('')}
+                className="text-red-600"
+              >
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
+          <p className="text-[11px] text-[#49392F]/50">
+            Cole a URL de uma imagem hospedada (por exemplo, um link público). A troca é imediata,
+            sem código.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Button
+        onClick={save}
+        disabled={saving}
+        className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+      >
+        {saving ? (
+          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+        ) : (
+          <Save className="w-4 h-4 mr-2" />
+        )}
+        {saving ? 'Salvando…' : 'Salvar configurações'}
+      </Button>
+    </div>
+  )
+}

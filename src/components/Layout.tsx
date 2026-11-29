@@ -19,6 +19,7 @@ import {
   Settings,
   LogOut,
   Menu,
+  Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
@@ -47,6 +48,7 @@ const navItems = [
   { label: 'Banco de Implantes', path: '/banco-implantes', icon: Boxes },
   { label: 'Tabela de Preços', path: '/tabela-precos', icon: Receipt },
   { label: 'Configurações', path: '/configuracoes', icon: Settings },
+  { label: 'LFG Connect AI', path: '/connect', icon: Sparkles },
 ]
 
 const pageTitles: Record<string, string> = {
@@ -66,6 +68,7 @@ const pageTitles: Record<string, string> = {
   '/tabela-precos': 'Tabela de Preços',
   '/configuracoes': 'Configurações',
 }
+// LFG Connect AI tem shell próprio (não passa pelo header do Layout)
 
 export function Layout() {
   const { user, signOut } = useAuth()

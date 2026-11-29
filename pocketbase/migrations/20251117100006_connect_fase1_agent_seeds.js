@@ -1,23 +1,57 @@
 /**
  * FASE 1 — LFG CONNECT AI · Migração 2/2
  * Agente nativo Skip Cloud "geovanna-connect" (personalidade da Geovanna,
- * secretária da Dra. Luciana Granja) + seeds idempotentes:
+ * secretária da Dra. Luciana Granja) + seeds idempotentes e TOLERANTES:
  *   - connect_settings (linha única: apresentação padrão EXATA, pausa geral, fuso)
  *   - connect_lead_status (os 14 status do funil)
  *   - connect_schedule_config (janelas ter/qui 09–18, sex 14–18, almoço 12–13, avaliação 60min)
  *   - connect_knowledge (4 conhecimentos semente publicados: identidade,
  *     segurança/urgências, follow-up e estratégia comercial — SEM preços)
  *
+ * RESILIÊNCIA: NENHUM acesso a coleção no escopo de load (tudo dentro do
+ * runtime `up`); cada seção é independente — se a coleção alvo ainda não
+ * existir, registra log e SEGUE (não derruba a aplicação). Cada seed checa
+ * existência antes de inserir (idempotente).
+ *
  * A Geovanna NÃO tem acesso a procedures (nunca vê preço do catálogo):
  * ferramentas = connect_knowledge + connect_price_policies +
  * connect_schedule_config (só leitura).
  * NÃO mexe em nenhum agente/coleção existente.
  */
-// ATENÇÃO: este arquivo usa a mesma versão base da migração 0005 mas é
-// executado DEPOIS dela (ordem de nomes). As coleções connect_* já existem aqui.
 migrate(
   (app) => {
-    /* ---------- 1. Agente nativo ---------- */
+    /* ---------- helpers idempotentes/tolerantes ---------- */
+    const hasCollection = (name) => {
+      try {
+        app.findCollectionByNameOrId(name)
+        return true
+      } catch (_) {
+        return false
+      }
+    }
+    const exists = (collection, filter) => {
+      if (!hasCollection(collection)) return true // trata como "já feito" para não inserir
+      try {
+        const list = app.findRecordsByFilter(collection, filter, '', 1, 0)
+        return list.length > 0
+      } catch (_) {
+        return false
+      }
+    }
+    const soft = (label, fn) => {
+      try {
+        fn()
+      } catch (err) {
+        console.log(
+          '[connect seed] aviso em ' +
+            label +
+            ': ' +
+            String(err && err.message ? err.message : err),
+        )
+      }
+    }
+
+    /* ---------- 1. Agente nativo (independe de coleções) ---------- */
     const systemPrompt = [
       'Você é a Geovanna, secretária da Dra. Luciana Granja (clínica odonto-estética LFG).',
       'Slogan: "Conexões humanas. Resultados inteligentes."',
@@ -39,7 +73,7 @@ migrate(
       '8. Não crie cadastros, não agende de fato, não envie mensagens externas — na simulação tudo é registrado apenas como intenção/próxima ação.',
     ].join('\n')
 
-    try {
+    soft('agente geovanna-connect', () => {
       $ai.agents.define(app, {
         slug: 'geovanna-connect',
         name: 'Geovanna — Connect AI',
@@ -54,34 +88,15 @@ migrate(
         ],
       })
       console.log('[connect] agente geovanna-connect definido')
-    } catch (err) {
-      console.log(
-        '[connect] define geovanna-connect: ' + String(err && err.message ? err.message : err),
-      )
-    }
-
-    /* ---------- helpers idempotentes ---------- */
-    const exists = (collection, filter) => {
-      try {
-        const list = app.findRecordsByFilter(collection, filter, '', 1, 0)
-        return list.length > 0
-      } catch (_) {
-        return false
-      }
-    }
-
-    try {
-      const t = app.findCollectionByNameOrId('connect_settings')
-      console.log('[connect] coleções connect_* visíveis nesta migração: ' + t.name)
-    } catch (e) {
-      throw new Error(
-        '[connect] connect_settings não encontrada na migração 2: ' +
-          String(e && e.message ? e.message : e),
-      )
-    }
+    })
 
     /* ---------- 2. connect_settings (linha única) ---------- */
-    if (!exists('connect_settings', 'id != ""')) {
+    soft('connect_settings', () => {
+      if (!hasCollection('connect_settings')) {
+        console.log('[connect seed] connect_settings ainda não existe — pulando seed')
+        return
+      }
+      if (exists('connect_settings', 'id != ""')) return
       const col = app.findCollectionByNameOrId('connect_settings')
       const rec = new Record(col)
       rec.set('clinic', 'lfg')
@@ -95,10 +110,15 @@ migrate(
       rec.set('timezone', 'America/Sao_Paulo')
       app.save(rec)
       console.log('[connect] connect_settings criada (linha única)')
-    }
+    })
 
     /* ---------- 3. connect_lead_status (14 status do funil) ---------- */
-    if (!exists('connect_lead_status', 'id != ""')) {
+    soft('connect_lead_status', () => {
+      if (!hasCollection('connect_lead_status')) {
+        console.log('[connect seed] connect_lead_status ainda não existe — pulando seed')
+        return
+      }
+      if (exists('connect_lead_status', 'id != ""')) return
       const col = app.findCollectionByNameOrId('connect_lead_status')
       const status = [
         ['novo_lead', 'Novo lead'],
@@ -125,26 +145,23 @@ migrate(
         app.save(rec)
       })
       console.log('[connect] 14 status do funil criados em connect_lead_status')
-    }
+    })
 
     /* ---------- 4. connect_schedule_config (janelas teóricas) ---------- */
-    // 2 terça=1(2ª semana? não): weekday 0=dom..6=sab; terça=2, quinta=4, sexta=5
-    const janelas = [
-      { weekday: 2, start_time: '09:00', end_time: '18:00' },
-      { weekday: 4, start_time: '09:00', end_time: '18:00' },
-      { weekday: 5, start_time: '14:00', end_time: '18:00' },
-    ]
-    let agendaOk = false
-    try {
-      agendaOk = exists(
-        'connect_schedule_config',
-        'unit = "Tutti Belli" && professional = "" && block_reason = ""',
-      )
-    } catch (_) {
-      agendaOk = false
-    }
-    if (!agendaOk) {
+    // weekday 0=dom..6=sab; terça=2, quinta=4, sexta=5
+    soft('connect_schedule_config', () => {
+      if (!hasCollection('connect_schedule_config')) {
+        console.log('[connect seed] connect_schedule_config ainda não existe — pulando seed')
+        return
+      }
+      const jaOk = exists('connect_schedule_config', 'unit = "Tutti Belli" && block_reason = ""')
+      if (jaOk) return
       const col = app.findCollectionByNameOrId('connect_schedule_config')
+      const janelas = [
+        { weekday: 2, start_time: '09:00', end_time: '18:00', lunch: true },
+        { weekday: 4, start_time: '09:00', end_time: '18:00', lunch: true },
+        { weekday: 5, start_time: '14:00', end_time: '18:00', lunch: false },
+      ]
       for (const j of janelas) {
         const rec = new Record(col)
         rec.set('clinic', 'lfg')
@@ -152,7 +169,7 @@ migrate(
         rec.set('weekday', j.weekday)
         rec.set('start_time', j.start_time)
         rec.set('end_time', j.end_time)
-        if (j.weekday === 2 || j.weekday === 4) {
+        if (j.lunch) {
           rec.set('lunch_start', '12:00')
           rec.set('lunch_end', '13:00')
         }
@@ -161,7 +178,7 @@ migrate(
         app.save(rec)
       }
       console.log('[connect] janelas de agenda criadas (ter/qui 09-18, sex 14-18, almoço 12-13)')
-    }
+    })
 
     /* ---------- 5. connect_knowledge (semente publicado) ---------- */
     const seeds = [
@@ -220,49 +237,49 @@ migrate(
       },
     ]
 
-    for (const k of seeds) {
-      if (exists('connect_knowledge', 'title = "' + k.title + '"')) continue
+    soft('connect_knowledge', () => {
+      if (!hasCollection('connect_knowledge')) {
+        console.log('[connect seed] connect_knowledge ainda não existe — pulando seed')
+        return
+      }
       const col = app.findCollectionByNameOrId('connect_knowledge')
-      const rec = new Record(col)
-      rec.set('clinic', 'lfg')
-      rec.set('category', k.category)
-      rec.set('title', k.title)
-      rec.set('content', k.content)
-      rec.set('trigger_questions', k.trigger)
-      rec.set('ideal_response_example', k.ideal)
-      rec.set('forbidden_response_example', k.proibida)
-      rec.set('scope', 'geral')
-      rec.set('status', 'publicado')
-      rec.set('approved', true)
-      rec.set('version', 1)
-      rec.set('published_at', new Date().toISOString().replace('T', ' ').slice(0, 19) + '.000Z')
-      app.save(rec)
-    }
-    console.log('[connect] conhecimentos semente garantidos')
+      for (const k of seeds) {
+        if (exists('connect_knowledge', 'title = "' + k.title + '"')) continue
+        const rec = new Record(col)
+        rec.set('clinic', 'lfg')
+        rec.set('category', k.category)
+        rec.set('title', k.title)
+        rec.set('content', k.content)
+        rec.set('trigger_questions', k.trigger)
+        rec.set('ideal_response_example', k.ideal)
+        rec.set('forbidden_response_example', k.proibida)
+        rec.set('scope', 'geral')
+        rec.set('status', 'publicado')
+        rec.set('approved', true)
+        rec.set('version', 1)
+        rec.set('published_at', new Date().toISOString().replace('T', ' ').slice(0, 19) + '.000Z')
+        app.save(rec)
+      }
+      console.log('[connect] conhecimentos semente garantidos')
+    })
   },
   (app) => {
     // down: remove o agente e os registros semente criados aqui (mantém coleções)
     try {
       $ai.agents.delete(app, 'geovanna-connect')
+      console.log('[connect down] agente geovanna-connect removido')
     } catch (_) {}
-    try {
-      const settings = app.findRecordsByFilter('connect_settings', 'id != ""', '', 200, 0)
-      for (const r of settings) app.delete(r)
-    } catch (_) {}
-    try {
-      const st = app.findRecordsByFilter('connect_lead_status', 'id != ""', '', 200, 0)
-      for (const r of st) app.delete(r)
-    } catch (_) {}
-    try {
-      const ja = app.findRecordsByFilter(
-        'connect_schedule_config',
-        'unit = "Tutti Belli" && block_reason = ""',
-        '',
-        200,
-        0,
-      )
-      for (const r of ja) app.delete(r)
-    } catch (_) {}
+    const purge = (collection) => {
+      try {
+        const list = app.findRecordsByFilter(collection, 'id != ""', '', 500, 0)
+        for (const r of list) app.delete(r)
+      } catch (_) {
+        /* coleção já não existe */
+      }
+    }
+    purge('connect_settings')
+    purge('connect_lead_status')
+    purge('connect_schedule_config')
     const titles = [
       'Identidade da Geovanna',
       'Situações urgentes — orientação de segurança',
