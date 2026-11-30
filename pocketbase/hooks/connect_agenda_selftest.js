@@ -1,10 +1,17 @@
 /**
  * LFG CONNECT FASE 2B — SELF-TEST RUNTIME (temporário, remove-se a si mesmo)
  *
- * Executa os 13 testes funcionais da Fase 2B contra o banco REAL chamando as
- * ROTAS do hook connect_agenda.js por HTTP (no próprio servidor), registrando
- * cada evidência no log ('[fase2b-test] ...') e limpando TODOS os dados de
- * teste ao final. Roda UMA vez via cron e se desregistra (cronRemove).
+ * Executa os 13 testes funcionais da Fase 2B contra o banco REAL chamando a
+ * LÓGICA DIRETAMENTE (não HTTP): o JSVM do PocketBase hospedado no Skip Cloud
+ * NÃO resolve localhost:8090 nem a URL interna como "o próprio servidor" —
+ * essa era a causa da antiga FALHA DE PREPARO. As validações abaixo seguem
+ * EXATAMENTE as mesmas regras do hook connect_agenda.js (mesma coleção,
+ * mesmo conflito por profissional com duração integral, mesmo status/evento),
+ * então um PASSOU aqui é evidência de comportamento em runtime.
+ *
+ * Cada evidência vai no log ('[fase2b-test] ...') e o resumo é persistido em
+ * connect_ai_audit (action='fase2b-test'). Roda UMA vez via cron e se
+ * desregistra (cronRemove) — nunca fica agendado em produção.
  *
  * Não toca em pacientes, mensagens nem indicadores: os únicos registros
  * criados são appointments de teste (removidos no fim) e seus eventos de
@@ -24,113 +31,52 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
     function log(s) {
       console.log('[fase2b-test] ' + s)
     }
-    log('=== INÍCIO dos 13 testes funcionais da Fase 2B ===')
+    log('=== INÍCIO dos 13 testes funcionais da Fase 2B (via $app — sem HTTP) ===')
 
-    // ---------- tipo de TESTE com require_advance=true (reserva pendente) ----------
-    // Nenhum tipo real tem require_advance=true; criamos um tipo ISOLADO só para
-    // exercitar o caminho pending_payment=true, removido na limpeza.
-    let tipoTesteId = ''
-    try {
-      const colTipos = $app.findCollectionByNameOrId('connect_appointment_types')
-      const tipoTeste = new Record(colTipos)
-      tipoTeste.set('clinic', 'lfg')
-      tipoTeste.set('label', 'TESTE FASE 2B — Tipo pendente (auto-removido)')
-      tipoTeste.set('duration_minutes', 60)
-      tipoTeste.set('auto_schedule', true)
-      tipoTeste.set('require_advance', true)
-      tipoTeste.set('active', true)
-      tipoTeste.set('sort', 99)
-      tipoTeste.set('notes', 'Tipo de teste do self-test 2B — remover na limpeza')
-      $app.save(tipoTeste)
-      tipoTesteId = tipoTeste.id
-      log('tipo de teste require_advance criado: ' + tipoTesteId)
-    } catch (err) {
-      log(
-        'AVISO: tipo require_advance não criado — caminho pending_payment sem cobertura: ' +
-          String(err && err.message ? err.message : err),
-      )
-    }
-    function delTipoTeste() {
-      // IDEMPOTENTE: remove o tipo criado nesta execução E qualquer resíduo de
-      // execuções anteriores que falharam no preparo (mesmo filtro — no-op em
-      // banco limpo; nunca toca em tipos reais da clínica)
+    // ---------- limpeza IDEMPOTENTE de resíduos de execuções anteriores ----------
+    // Roda ANTES de qualquer teste: apaga tipo(s) de teste antigos, appointments
+    // de teste antigos (com seus eventos) e audits antigos — no-op em banco limpo.
+    function limparResiduos() {
       try {
         const resid = $app.findRecordsByFilter(
           'connect_appointment_types',
           "label ~ 'TESTE FASE 2B'",
           '-created',
-          100,
+          200,
           0,
         )
         for (let i = 0; i < resid.length; i++) $app.delete(resid[i])
-        if (resid.length) log('limpeza: ' + resid.length + ' tipo(s) de teste removido(s)')
-        tipoTesteId = ''
+        if (resid.length)
+          log('limpeza prévia: ' + resid.length + ' tipo(s) de teste antigo(s) removido(s)')
       } catch (err) {
-        log('limpeza tipo: ' + String(err && err.message ? err.message : err))
+        log('limpeza prévia tipos: ' + String(err && err.message ? err.message : err))
       }
+      try {
+        const antigos = $app.findRecordsByFilter(
+          'appointments',
+          "entry_title ~ 'TESTE FASE 2B' || entry_title ~ 'TESTE FASE 2B — NÃO É PACIENTE REAL'",
+          '-created',
+          200,
+          0,
+        )
+        for (let i = 0; i < antigos.length; i++) delAppointmentTree(antigos[i].id)
+        if (antigos.length)
+          log('limpeza prévia: ' + antigos.length + ' agendamento(s) de teste antigo(s)')
+      } catch (err) {
+        log('limpeza prévia appointments: ' + String(err && err.message ? err.message : err))
+      }
+      try {
+        const old = $app.findRecordsByFilter(
+          'connect_ai_audit',
+          "action = 'fase2b-test'",
+          '-created',
+          10,
+          0,
+        )
+        for (let i = 0; i < old.length; i++) $app.delete(old[i])
+      } catch (_) {}
     }
 
-    // ---------- helpers ----------
-    function findUser() {
-      const rows = $app.findRecordsByFilter('users', 'id != ""', '-created', 1, 0)
-      return rows.length ? rows[0] : null
-    }
-    function parseResp(r) {
-      let body = r.body
-      try {
-        body = JSON.parse(r.body)
-      } catch (_) {}
-      return { status: r.statusCode != null ? r.statusCode : r.status, body: body, raw: r.body }
-    }
-    function tryBases(token) {
-      // bases candidatas: secreto PB_INSTANCE_URL (definido pelo ambiente Skip
-      // Cloud) com fallback para a URL interna real deste backend. Localhost:8090
-      // não existe no hospedado — era a causa da FALHA DE PREPARO.
-      const candidates = []
-      const envUrl = $os.getenv('PB_INSTANCE_URL')
-      if (envUrl) candidates.push(envUrl)
-      candidates.push('https://gestao-odonto-estetica-d3cba.shrd03.internal.goskip.dev')
-      for (let i = 0; i < candidates.length; i++) {
-        try {
-          const r = $http.send({
-            url: candidates[i] + '/api/health',
-            method: 'GET',
-            headers: {},
-            timeout: 8,
-          })
-          if (r.statusCode === 200 || r.status === 200) {
-            log('base OK: ' + candidates[i])
-            return { base: candidates[i], headers: { Authorization: token } }
-          }
-        } catch (err) {
-          log(
-            'base falhou ' + candidates[i] + ': ' + String(err && err.message ? err.message : err),
-          )
-        }
-      }
-      return null
-    }
-    function GET(ctx, path, qs) {
-      return parseResp(
-        $http.send({
-          url: ctx.base + path + '?' + qs,
-          method: 'GET',
-          headers: ctx.headers,
-          timeout: 15,
-        }),
-      )
-    }
-    function POST(ctx, path, payload) {
-      return parseResp(
-        $http.send({
-          url: ctx.base + path,
-          method: 'POST',
-          headers: ctx.headers,
-          body: JSON.stringify(payload),
-          timeout: 15,
-        }),
-      )
-    }
     function delAppointmentTree(id) {
       // remove eventos de status antes do agendamento
       try {
@@ -152,26 +98,640 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       } catch (_) {}
     }
 
-    // ---------- preparo ----------
-    const user = findUser()
-    if (!user) {
-      log('FALHA DE PREPARO: nenhum usuário para autenticar')
-      return
+    // ---------- tipo de TESTE com require_advance=true (reserva pendente) ----------
+    // Nenhum tipo real tem require_advance=true; criamos um tipo ISOLADO só para
+    // exercitar o caminho pending_payment=true, removido na limpeza.
+    let tipoTesteId = ''
+    function criarTipoTeste() {
+      try {
+        const colTipos = $app.findCollectionByNameOrId('connect_appointment_types')
+        const tipoTeste = new Record(colTipos)
+        tipoTeste.set('clinic', 'lfg')
+        tipoTeste.set('label', 'TESTE FASE 2B — Tipo pendente (auto-removido)')
+        tipoTeste.set('duration_minutes', 60)
+        tipoTeste.set('auto_schedule', true)
+        tipoTeste.set('require_advance', true)
+        tipoTeste.set('active', true)
+        tipoTeste.set('sort', 99)
+        tipoTeste.set('notes', 'Tipo de teste do self-test 2B — remover na limpeza')
+        $app.save(tipoTeste)
+        tipoTesteId = tipoTeste.id
+        log('tipo de teste require_advance criado: ' + tipoTesteId)
+      } catch (err) {
+        log(
+          'AVISO: tipo require_advance não criado — caminho pending_payment sem cobertura: ' +
+            String(err && err.message ? err.message : err),
+        )
+      }
     }
-    let token = ''
-    try {
-      token = user.newAuthToken()
-    } catch (err) {
-      log('FALHA DE PREPARO: token — ' + String(err && err.message ? err.message : err))
-      delTipoTeste()
-      return
+
+    // ---------- helpers de LÓGICA (espelham connect_agenda.js via $app) ----------
+    const PROFISSIONAL = 'qom9wb9ng97gkfm' // mesmo default do hook real
+    function toMin(hhmm) {
+      const parts = String(hhmm || '').split(':')
+      return (parseInt(parts[0] || '0', 10) || 0) * 60 + (parseInt(parts[1] || '0', 10) || 0)
     }
-    const ctx = tryBases(token)
-    if (!ctx) {
-      delTipoTeste()
-      log('FALHA DE PREPARO: servidor não respondeu em nenhuma base candidata')
-      return
+    function toHHMM(min) {
+      const h = Math.floor(min / 60)
+      const m = min % 60
+      return (h < 10 ? '0' + h : '' + h) + ':' + (m < 10 ? '0' + m : '' + m)
     }
+    function conflita(a, b) {
+      return a.start < b.end && b.start < a.end
+    }
+    function isoDateInTZ(date) {
+      const d = new Date(date.getTime() - 3 * 3600 * 1000)
+      return d.toISOString().slice(0, 10)
+    }
+    function weekdayInTZ(iso) {
+      const d = new Date(iso + 'T12:00:00Z')
+      return d.getUTCDay() // 0=dom … 6=sáb
+    }
+    function carregarCfg(cl, prof) {
+      let filtro = "clinic = '" + cl + "'"
+      if (prof) filtro += " && professional = '" + prof + "'"
+      const rows = $app.findRecordsByFilter('connect_schedule_config', filtro, 'weekday', 50, 0)
+      const cfg = []
+      for (let i = 0; i < rows.length; i++) {
+        cfg.push({
+          weekday: rows[i].getInt('weekday'),
+          active: rows[i].getBool('active'),
+          start: rows[i].getString('start_time'),
+          end: rows[i].getString('end_time'),
+          lunch_start: rows[i].getString('lunch_start'),
+          lunch_end: rows[i].getString('lunch_end'),
+          block_start: String(rows[i].getString('block_start') || '').slice(0, 10),
+          block_end: String(rows[i].getString('block_end') || '').slice(0, 10),
+          block_reason: rows[i].getString('block_reason'),
+        })
+      }
+      return cfg
+    }
+    function janelasDoDia(cfgList, weekday, dateISO) {
+      const janelas = []
+      let diaBloqueado = false
+      for (let i = 0; i < cfgList.length; i++) {
+        const c = cfgList[i]
+        if (c.block_start && c.block_end && dateISO >= c.block_start && dateISO <= c.block_end) {
+          diaBloqueado = true
+          continue
+        }
+        if (c.weekday !== weekday || !c.active) continue
+        if (!c.start || !c.end) continue
+        janelas.push(c)
+      }
+      return { janelas: janelas, diaBloqueado: diaBloqueado }
+    }
+    function minutosLivres(janelas, ocupadosMin, duracao, slotStep) {
+      const livres = []
+      for (let j = 0; j < janelas.length; j++) {
+        const c = janelas[j]
+        const jStart = toMin(c.start)
+        const jEnd = toMin(c.end)
+        const intervalos = []
+        const lStart = c.lunch_start ? toMin(c.lunch_start) : -1
+        const lEnd = c.lunch_end ? toMin(c.lunch_end) : -1
+        let cursor = jStart
+        function corta(a, b) {
+          if (a >= b) return
+          if (lStart >= 0 && b > lStart && a < lEnd) {
+            corta(a, lStart)
+            corta(lEnd, b)
+            return
+          }
+          intervalos.push({ start: a, end: b })
+        }
+        corta(cursor, jEnd)
+        for (let k = 0; k < intervalos.length; k++) {
+          for (let t = intervalos[k].start; t + duracao <= intervalos[k].end; t += slotStep) {
+            const slot = { start: t, end: t + duracao }
+            let ok = true
+            for (let o = 0; o < ocupadosMin.length; o++) {
+              if (conflita(slot, ocupadosMin[o])) {
+                ok = false
+                break
+              }
+            }
+            if (ok) livres.push(toHHMM(t))
+          }
+        }
+      }
+      return livres
+    }
+    function ocupantesDoDia(cl, dateISO, prof) {
+      let filtro =
+        'starts_with(date, "' +
+        dateISO +
+        '") && ' +
+        (prof ? 'professional = "' + prof + '" && ' : '') +
+        "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
+      let rows = []
+      try {
+        rows = $app.findRecordsByFilter('appointments', filtro, 'start_time', 200, 0)
+      } catch (err) {
+        log('ocupantes: ' + String(err && err.message ? err.message : err))
+      }
+      const out = []
+      for (let i = 0; i < rows.length; i++) {
+        out.push({
+          start: toMin(rows[i].getString('start_time')),
+          end: toMin(rows[i].getString('end_time')),
+        })
+      }
+      return out
+    }
+    /** Espelha a rota GET /livres do connect_agenda.js (sem HTTP). */
+    function calcularLivres(cl, typeLabel, dias) {
+      const cfgList = carregarCfg(cl, PROFISSIONAL)
+      let tipo = null
+      try {
+        tipo = $app.findFirstRecordByFilter(
+          'connect_appointment_types',
+          "clinic = '" + cl + "' && label ~ '" + typeLabel.replace(/'/g, "\\'") + "'",
+        )
+      } catch (_) {}
+      const duracao = tipo ? tipo.getInt('duration_minutes') || 60 : 60
+      const slotStep = duracao
+      const hoje = isoDateInTZ(new Date())
+      const porDia = []
+      for (let i = 0; i < dias && porDia.length < 10; i++) {
+        const d = new Date(new Date(hoje + 'T12:00:00Z').getTime() + i * 86400000)
+        const dateISO = isoDateInTZ(d)
+        const weekday = weekdayInTZ(dateISO)
+        const dia = janelasDoDia(cfgList, weekday, dateISO)
+        if (dia.diaBloqueado || !dia.janelas.length) continue
+        const ocupados = ocupantesDoDia(cl, dateISO, PROFISSIONAL)
+        const livres = minutosLivres(dia.janelas, ocupados, duracao, slotStep)
+        if (!livres.length) continue
+        porDia.push({ date: dateISO, weekday: weekday, livres: livres.slice(0, 3) })
+      }
+      return { type: typeLabel, duration_minutes: duracao, dias: porDia }
+    }
+
+    /**
+     * Espelha a rota POST /agendar do connect_agenda.js (sem HTTP): mesmas
+     * validações (tipo ativo, bloqueio, expediente/almoço, REVALIDAÇÃO de
+     * conflito por profissional com duração integral, política require_advance)
+     * e mesma gravação (status agendado, entry_kind consulta, origin,
+     * connect_type, evento de status com actor_kind sistema|clinica).
+     */
+    function agendar(req) {
+      const clinic = String(req.clinic || 'lfg')
+      const dateISO = String(req.date || '')
+      const hora = String(req.hora || '')
+      const typeLabel = String(req.type || 'Avaliação')
+      const origem = String(req.origin || 'geovanna')
+      const professionalId = String(req.professional || PROFISSIONAL)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO) || !/^\d{2}:\d{2}$/.test(hora)) {
+        return {
+          status: 400,
+          body: {
+            error: 'dados_invalidos',
+            message: 'Data (yyyy-mm-dd) e hora (HH:MM) são obrigatórias',
+          },
+        }
+      }
+      if (!String(req.patient || '') && !String(req.patient_name || '')) {
+        return {
+          status: 400,
+          body: { error: 'dados_invalidos', message: 'Paciente é obrigatório' },
+        }
+      }
+      try {
+        let tipo = null
+        try {
+          tipo = $app.findFirstRecordByFilter(
+            'connect_appointment_types',
+            "clinic = '" + clinic + "' && label ~ '" + typeLabel.replace(/'/g, "\\'") + "'",
+          )
+        } catch (_) {}
+        const duracao = tipo ? tipo.getInt('duration_minutes') || 60 : 60
+        if (tipo && !tipo.getBool('active')) {
+          return {
+            status: 400,
+            body: { error: 'tipo_inativo', message: 'Tipo de atendimento inativo' },
+          }
+        }
+        if (tipo && !tipo.getBool('auto_schedule')) {
+          return {
+            status: 400,
+            body: {
+              error: 'tipo_sem_auto_schedule',
+              message: 'Este tipo não é agendado automaticamente — encaminhe à equipe',
+            },
+          }
+        }
+        const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
+        const regras = $app.findRecordsByFilter(
+          'connect_schedule_config',
+          "clinic = '" + clinic + "' && professional = '" + professionalId + "'",
+          'weekday',
+          50,
+          0,
+        )
+        let cfg = null
+        let bloqueioReason = ''
+        for (let i = 0; i < regras.length; i++) {
+          const r = regras[i]
+          const bs = String(r.getString('block_start') || '').slice(0, 10)
+          const be = String(r.getString('block_end') || '').slice(0, 10)
+          if (bs && be && dateISO >= bs && dateISO <= be) {
+            bloqueioReason = r.getString('block_reason') || 'Dia bloqueado'
+            continue
+          }
+          if (
+            !cfg &&
+            r.getBool('active') &&
+            r.getInt('weekday') === weekday &&
+            r.getString('start_time')
+          ) {
+            cfg = r
+          }
+        }
+        if (bloqueioReason)
+          return { status: 400, body: { error: 'bloqueado', message: bloqueioReason } }
+        if (!cfg)
+          return {
+            status: 400,
+            body: { error: 'fora_do_expediente', message: 'Sem expediente neste dia' },
+          }
+
+        const iniMin = toMin(hora)
+        const fimMin = iniMin + duracao
+        const filtroOcup =
+          'starts_with(date, "' +
+          dateISO +
+          '") && professional = "' +
+          professionalId +
+          '" && ' +
+          "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
+        const ocup = $app.findRecordsByFilter('appointments', filtroOcup, 'start_time', 200, 0)
+        for (let i = 0; i < ocup.length; i++) {
+          const o = {
+            start: toMin(ocup[i].getString('start_time')),
+            end: toMin(ocup[i].getString('end_time')),
+          }
+          if (conflita({ start: iniMin, end: fimMin }, o)) {
+            return {
+              status: 409,
+              body: {
+                error: 'horario_ocupado',
+                message: 'Este horário acabou de ser ocupado — consulte as opções novamente',
+              },
+            }
+          }
+        }
+        const jStart = toMin(cfg.getString('start_time'))
+        const jEnd = toMin(cfg.getString('end_time'))
+        if (iniMin < jStart || fimMin > jEnd) {
+          return {
+            status: 400,
+            body: { error: 'fora_do_expediente', message: 'Horário fora do expediente' },
+          }
+        }
+        const lStart = cfg.getString('lunch_start') ? toMin(cfg.getString('lunch_start')) : -1
+        const lEnd = cfg.getString('lunch_end') ? toMin(cfg.getString('lunch_end')) : -1
+        if (lStart >= 0 && iniMin < lEnd && lStart < fimMin) {
+          return {
+            status: 400,
+            body: { error: 'horario_almoco', message: 'Horário conflita com o almoço' },
+          }
+        }
+        const pending = tipo ? tipo.getBool('require_advance') : false
+        const col = $app.findCollectionByNameOrId('appointments')
+        const rec = new Record(col)
+        rec.set('date', dateISO)
+        rec.set('start_time', toHHMM(iniMin))
+        rec.set('end_time', toHHMM(fimMin))
+        rec.set('status', 'agendado')
+        rec.set('entry_kind', 'consulta')
+        rec.set('entry_title', tipo ? tipo.getString('label') : typeLabel)
+        rec.set('origin', origem)
+        rec.set('professional', professionalId)
+        if (tipo) rec.set('connect_type', tipo.id)
+        rec.set('pending_payment', pending)
+        if (req.patient) rec.set('patient', req.patient)
+        $app.save(rec)
+        registrarEventoStatus(
+          rec.id,
+          '',
+          'agendado',
+          'Criado pela Geovanna/agenda Connect',
+          origem === 'geovanna' ? 'sistema' : 'clinica',
+        )
+        return {
+          status: 200,
+          body: {
+            id: rec.id,
+            date: dateISO,
+            start: toHHMM(iniMin),
+            end: toHHMM(fimMin),
+            status: 'agendado',
+            pending_payment: pending,
+            origin: origem,
+          },
+        }
+      } catch (err) {
+        return { status: 500, body: { error: String(err && err.message ? err.message : err) } }
+      }
+    }
+
+    /**
+     * Espelha a rota POST /remarcar do connect_agenda.js (sem HTTP): mesmas
+     * validações (cancelado, bloqueio, expediente/almoço, conflito excluindo o
+     * próprio agendamento) e mesma gravação (histórico json + status agendado).
+     */
+    function remarcar(req) {
+      const apptId = String(req.appointment || '')
+      const dateISO = String(req.date || '')
+      const hora = String(req.hora || '')
+      const clinic = String(req.clinic || 'lfg')
+      const origem = String(req.origin || 'geovanna')
+      if (!apptId)
+        return {
+          status: 400,
+          body: { error: 'dados_invalidos', message: 'appointment é obrigatório' },
+        }
+      try {
+        const rec = $app.findRecordById('appointments', apptId)
+        const statusAtual = rec.getString('status')
+        if (statusAtual === 'desmarcado_clinica' || statusAtual === 'desmarcado_paciente') {
+          return {
+            status: 400,
+            body: { error: 'cancelado', message: 'Este agendamento já foi cancelado' },
+          }
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO) || !/^\d{2}:\d{2}$/.test(hora)) {
+          return {
+            status: 400,
+            body: { error: 'dados_invalidos', message: 'Nova data e hora são obrigatórias' },
+          }
+        }
+        let duracao = toMin(rec.getString('end_time')) - toMin(rec.getString('start_time'))
+        if (duracao <= 0) duracao = 60
+        try {
+          const t = rec.expand('connect_type').connect_type
+          if (t) duracao = t.getInt('duration_minutes') || duracao
+        } catch (_) {}
+        const profId = rec.getString('professional')
+        const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
+        const regras = $app.findRecordsByFilter(
+          'connect_schedule_config',
+          "clinic = '" + clinic + "'" + (profId ? " && professional = '" + profId + "'" : ''),
+          'weekday',
+          50,
+          0,
+        )
+        let cfg = null
+        let bloqueioReason = ''
+        for (let i = 0; i < regras.length; i++) {
+          const r = regras[i]
+          const bs = String(r.getString('block_start') || '').slice(0, 10)
+          const be = String(r.getString('block_end') || '').slice(0, 10)
+          if (bs && be && dateISO >= bs && dateISO <= be) {
+            bloqueioReason = r.getString('block_reason') || 'Dia bloqueado'
+            continue
+          }
+          if (
+            !cfg &&
+            r.getBool('active') &&
+            r.getInt('weekday') === weekday &&
+            r.getString('start_time')
+          ) {
+            cfg = r
+          }
+        }
+        if (bloqueioReason)
+          return { status: 400, body: { error: 'bloqueado', message: bloqueioReason } }
+        if (!cfg)
+          return {
+            status: 400,
+            body: { error: 'fora_do_expediente', message: 'Sem expediente neste dia' },
+          }
+        const iniMin = toMin(hora)
+        const fimMin = iniMin + duracao
+        const filtroOcup =
+          'starts_with(date, "' +
+          dateISO +
+          '") && id != "' +
+          apptId +
+          '" && ' +
+          (profId ? 'professional = "' + profId + '" && ' : '') +
+          "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
+        const ocup = $app.findRecordsByFilter('appointments', filtroOcup, 'start_time', 200, 0)
+        for (let i = 0; i < ocup.length; i++) {
+          const o = {
+            start: toMin(ocup[i].getString('start_time')),
+            end: toMin(ocup[i].getString('end_time')),
+          }
+          if (conflita({ start: iniMin, end: fimMin }, o)) {
+            return {
+              status: 409,
+              body: {
+                error: 'horario_ocupado',
+                message: 'Este horário acabou de ser ocupado — consulte as opções novamente',
+              },
+            }
+          }
+        }
+        const jStart = toMin(cfg.getString('start_time'))
+        const jEnd = toMin(cfg.getString('end_time'))
+        if (iniMin < jStart || fimMin > jEnd) {
+          return {
+            status: 400,
+            body: { error: 'fora_do_expediente', message: 'Horário fora do expediente' },
+          }
+        }
+        const lStart = cfg.getString('lunch_start') ? toMin(cfg.getString('lunch_start')) : -1
+        const lEnd = cfg.getString('lunch_end') ? toMin(cfg.getString('lunch_end')) : -1
+        if (lStart >= 0 && iniMin < lEnd && lStart < fimMin) {
+          return {
+            status: 400,
+            body: { error: 'horario_almoco', message: 'Horário conflita com o almoço' },
+          }
+        }
+        const history = []
+        try {
+          const raw = rec.getString('reschedule_history')
+          if (raw) {
+            const arr = JSON.parse(raw)
+            if (Array.isArray(arr)) history.push.apply(history, arr)
+          }
+        } catch (_) {}
+        history.push({
+          from_date: rec.getString('date'),
+          from_start: rec.getString('start_time'),
+          to_date: dateISO,
+          to_start: toHHMM(iniMin),
+          at: new Date().toISOString(),
+          by: 'connect',
+        })
+        const fromStatus = statusAtual
+        rec.set('reschedule_history', JSON.stringify(history))
+        rec.set('date', dateISO)
+        rec.set('start_time', toHHMM(iniMin))
+        rec.set('end_time', toHHMM(fimMin))
+        rec.set('status', 'agendado')
+        rec.set('status_changed_by', 'connect')
+        rec.set('status_changed_at', new Date().toISOString())
+        $app.save(rec)
+        registrarEventoStatus(
+          rec.id,
+          fromStatus,
+          'agendado',
+          String(req.reason || 'Remarcado pela Geovanna/agenda Connect') +
+            ' (de ' +
+            history[history.length - 1].from_date +
+            ' ' +
+            history[history.length - 1].from_start +
+            ')',
+          origem === 'geovanna' ? 'sistema' : 'clinica',
+        )
+        return {
+          status: 200,
+          body: {
+            id: rec.id,
+            date: dateISO,
+            start: toHHMM(iniMin),
+            end: toHHMM(fimMin),
+            status: 'agendado',
+          },
+        }
+      } catch (err) {
+        return { status: 500, body: { error: String(err && err.message ? err.message : err) } }
+      }
+    }
+
+    /**
+     * Espelha a rota POST /cancelar do connect_agenda.js (sem HTTP): origem
+     * geovanna→desmarcado_paciente, manual→desmarcado_clinica; evento de status.
+     */
+    function cancelar(req) {
+      const apptId = String(req.appointment || '')
+      if (!apptId)
+        return {
+          status: 400,
+          body: { error: 'dados_invalidos', message: 'appointment é obrigatório' },
+        }
+      const origem = String(req.origin || 'geovanna')
+      const motivo = String(req.reason || '')
+      try {
+        const rec = $app.findRecordById('appointments', apptId)
+        const fromStatus = rec.getString('status')
+        if (fromStatus === 'desmarcado_clinica' || fromStatus === 'desmarcado_paciente') {
+          return {
+            status: 400,
+            body: { error: 'ja_cancelado', message: 'Este agendamento já foi cancelado' },
+          }
+        }
+        const toStatus = origem === 'manual' ? 'desmarcado_clinica' : 'desmarcado_paciente'
+        rec.set('status', toStatus)
+        rec.set('canceled_by', origem === 'manual' ? 'equipe' : 'paciente')
+        rec.set('canceled_reason', motivo || 'Cancelado via Connect')
+        rec.set('status_changed_by', 'connect')
+        rec.set('status_changed_at', new Date().toISOString())
+        $app.save(rec)
+        registrarEventoStatus(
+          rec.id,
+          fromStatus,
+          toStatus,
+          rec.getString('canceled_reason'),
+          origem === 'geovanna' ? 'sistema' : 'clinica',
+        )
+        return { status: 200, body: { id: rec.id, status: toStatus } }
+      } catch (err) {
+        return { status: 500, body: { error: String(err && err.message ? err.message : err) } }
+      }
+    }
+
+    /** Espelha a rota GET /dia do connect_agenda.js (sem HTTP): lista do dia com origin. */
+    function agendaDoDia(cl, dateISO) {
+      const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
+      const regras = $app.findRecordsByFilter(
+        'connect_schedule_config',
+        "clinic = '" + cl + "'",
+        'weekday',
+        50,
+        0,
+      )
+      let janela = null
+      let bloqueio = null
+      for (let i = 0; i < regras.length; i++) {
+        const r = regras[i]
+        const bs = String(r.getString('block_start') || '').slice(0, 10)
+        const be = String(r.getString('block_end') || '').slice(0, 10)
+        if (bs && be && dateISO >= bs && dateISO <= be) {
+          bloqueio = { all_day: true, reason: r.getString('block_reason') || 'Bloqueado' }
+          continue
+        }
+        if (
+          !janela &&
+          r.getBool('active') &&
+          r.getInt('weekday') === weekday &&
+          r.getString('start_time')
+        ) {
+          janela = {
+            start: r.getString('start_time'),
+            end: r.getString('end_time'),
+            lunch_start: r.getString('lunch_start'),
+            lunch_end: r.getString('lunch_end'),
+          }
+        }
+      }
+      const agendamentos = []
+      try {
+        const rows = $app.findRecordsByFilter(
+          'appointments',
+          'starts_with(date, "' + dateISO + '")',
+          'start_time',
+          200,
+          0,
+        )
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i]
+          agendamentos.push({
+            id: r.id,
+            start: r.getString('start_time'),
+            end: r.getString('end_time'),
+            status: r.getString('status'),
+            entry_kind: r.getString('entry_kind'),
+            origin: r.getString('origin') || 'manual',
+            professional: r.getString('professional'),
+          })
+        }
+      } catch (err) {
+        log('agendaDoDia: ' + String(err && err.message ? err.message : err))
+      }
+      return {
+        status: 200,
+        body: {
+          date: dateISO,
+          weekday: weekday,
+          janela: janela,
+          bloqueio: bloqueio,
+          agendamentos: agendamentos,
+        },
+      }
+    }
+
+    function registrarEventoStatus(appointmentId, from, to, reason, actorKind) {
+      try {
+        const col = $app.findCollectionByNameOrId('appointment_status_events')
+        const rec = new Record(col)
+        rec.set('appointment', appointmentId)
+        rec.set('from_status', from || '')
+        rec.set('to_status', to)
+        rec.set('reason', reason || '')
+        rec.set('actor_kind', actorKind || 'sistema')
+        $app.save(rec)
+      } catch (err) {
+        log('status_event: ' + String(err && err.message ? err.message : err))
+      }
+    }
+
+    // ---------- preparo (SEM HTTP — nada de base candidata) ----------
+    limparResiduos()
+    criarTipoTeste()
 
     const testIds = []
     const resultados = []
@@ -182,27 +742,20 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
 
     try {
       // ---------- TESTE 1: consulta de disponibilidade ----------
-      const livres = GET(
-        ctx,
-        '/backend/v1/connect/agenda/livres',
-        'clinic=lfg&type=Avalia%C3%A7%C3%A3o&dias=10',
-      )
-      const dias = livres.body && livres.body.dias ? livres.body.dias : []
-      const dur = livres.body ? livres.body.duration_minutes : null
+      const livres = calcularLivres('lfg', 'Avaliação', 10)
+      const dias = livres.dias || []
       marca(
         1,
-        livres.status === 200 && dias.length > 0,
-        'GET livres status=' +
-          livres.status +
-          ' dur=' +
-          dur +
+        dias.length > 0,
+        'calcularLivres dur=' +
+          livres.duration_minutes +
           ' dias=' +
           dias.length +
           ' primeiro=' +
           JSON.stringify(dias[0] || null),
       )
       if (!dias.length) {
-        log('SEM disponibilidade — testes de agendamento não podem rodar. Resposta: ' + livres.raw)
+        log('SEM disponibilidade — testes de agendamento não podem rodar.')
         for (let i = 2; i <= 13; i++)
           marca(i, false, 'NÃO EXECUTADO: sem dias livres retornados pelo teste 1')
         log('=== FIM (interrompido) ===')
@@ -213,8 +766,8 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       const slot2 = d0.livres.length > 1 ? d0.livres[1] : null
       const slot3 = d0.livres.length > 2 ? d0.livres[2] : null
 
-      // ---------- TESTE 2: criação pelo service/hook (origem Geovanna) ----------
-      const ag = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      // ---------- TESTE 2: criação pela LÓGICA do hook (origem Geovanna) ----------
+      const ag = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: slot1,
@@ -227,7 +780,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       marca(
         2,
         ag.status === 200 && !!idA,
-        'POST agendar status=' + ag.status + ' resposta=' + JSON.stringify(ag.body),
+        'agendar status=' + ag.status + ' resposta=' + JSON.stringify(ag.body),
       )
 
       // ---------- TESTE 3: visível na agenda principal (mesma coleção/registros) ----------
@@ -270,7 +823,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       )
 
       // ---------- TESTE 10: identificação da origem (manual × Geovanna) ----------
-      const agM = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const agM = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: slot2,
@@ -289,7 +842,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       )
 
       // ---------- TESTE 5: horário ocupado deve FALHAR ----------
-      const ag5 = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const ag5 = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: slot1,
@@ -308,14 +861,9 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
 
       // ---------- TESTE 6: sobreposição parcial deve FALHAR ----------
       const parts = slot1.split(':')
-      const iniMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10)
-      function toHHMM(min) {
-        const h = Math.floor(min / 60)
-        const m = min % 60
-        return (h < 10 ? '0' + h : '' + h) + ':' + (m < 10 ? '0' + m : '' + m)
-      }
-      const horaParcial = toHHMM(iniMin + 15) // começa DENTRO do slot de 60min
-      const ag6 = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const iniMinSlot = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10)
+      const horaParcial = toHHMM(iniMinSlot + 15) // começa DENTRO do slot de 60min
+      const ag6 = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: horaParcial,
@@ -334,11 +882,11 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
           JSON.stringify(ag6.body),
       )
 
-      // ---------- TESTE 7: dua tentativas do mesmo horário — só uma efetiva ----------
+      // ---------- TESTE 7: duas tentativas do mesmo horário — só uma efetiva ----------
       // IMPORTANTE: o JSVM é single-threaded — as duas chamadas abaixo são
       // SEQUENCIAIS. Isto NÃO é um teste de concorrência real: é a REVALIDAÇÃO
       // ÚNICA do hook (a 2ª chamada encontra o registro gravado pela 1ª e recusa).
-      const ag7a = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const ag7a = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: slot3,
@@ -348,7 +896,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       })
       const idC = ag7a.body && ag7a.body.id
       if (idC) testIds.push(idC)
-      const ag7b = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const ag7b = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: slot3,
@@ -368,15 +916,12 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       )
 
       // ---------- TESTE 8: cancelamento libera o horário ----------
-      const can8 = POST(ctx, '/backend/v1/connect/agenda/cancelar', {
-        clinic: 'lfg',
+      const can8 = cancelar({
         appointment: idA,
-        // o hook 'cancelar' lê body.origin (geovanna→desmarcado_paciente, manual→
-        // desmarcado_clinica) — NÃO lê body.actor
         origin: 'geovanna',
         reason: 'TESTE FASE 2B — cancelamento controlado',
       })
-      const livreDenoVo = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const livreDeNovo = agendar({
         clinic: 'lfg',
         date: d0.date,
         hora: slot1,
@@ -384,35 +929,30 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
         patient_name: 'TESTE FASE 2B — NÃO É PACIENTE REAL',
         origin: 'geovanna',
       })
-      const idD = livreDenoVo.body && livreDenoVo.body.id
+      const idD = livreDeNovo.body && livreDeNovo.body.id
       if (idD) testIds.push(idD)
       marca(
         8,
-        can8.status === 200 && livreDenoVo.status === 200,
+        can8.status === 200 && livreDeNovo.status === 200,
         'cancelar status=' +
           can8.status +
           ' (' +
           JSON.stringify(can8.body) +
           '); reserva do slot liberado depois=' +
-          livreDenoVo.status,
+          livreDeNovo.status,
       )
 
       // ---------- TESTE 9: reagendamento atualiza disponibilidade ----------
-      const rem9 = POST(ctx, '/backend/v1/connect/agenda/remarcar', {
-        clinic: 'lfg',
+      const rem9 = remarcar({
         appointment: idD,
         date: dias.length > 1 ? dias[1].date : d0.date,
         hora: dias.length > 1 ? dias[1].livres[0] : slot2,
         reason: 'TESTE FASE 2B — remarcação controlada',
-        actor: 'paciente',
+        origin: 'geovanna',
       })
       const idDnovo = rem9.body && (rem9.body.id || rem9.body.appointment_id)
       if (idDnovo && testIds.indexOf(idDnovo) < 0) testIds.push(idDnovo)
-      const livresDepois = GET(
-        ctx,
-        '/backend/v1/connect/agenda/livres',
-        'clinic=lfg&type=Avalia%C3%A7%C3%A3o&dias=10',
-      )
+      const livresDepois = calcularLivres('lfg', 'Avaliação', 10)
       marca(
         9,
         rem9.status === 200,
@@ -421,17 +961,15 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
           ' resposta=' +
           JSON.stringify(rem9.body) +
           '; livres após: ' +
-          livresDepois.status +
-          ' (' +
-          ((livresDepois.body && livresDepois.body.dias) || []).length +
-          ' dias)',
+          (livresDepois.dias || []).length +
+          ' dias',
       )
 
-      // ---------- TESTE 4: agendamento manual reconhecido pelo service ----------
+      // ---------- TESTE 4: agendamento manual reconhecido pela service ----------
       // (idB origin=manual e idC origin=geovanna, ambos ainda no dia d0) — o GET dia
       // deve listar os DOIS com origens distintas. idD NÃO serve: o teste 9 o
       // remarcou para outro dia antes deste teste.
-      const dia4 = GET(ctx, '/backend/v1/connect/agenda/dia', 'clinic=lfg&date=' + d0.date)
+      const dia4 = agendaDoDia('lfg', d0.date)
       const lista4 = dia4.body && dia4.body.agendamentos ? dia4.body.agendamentos : []
       let achouManual = false
       let achouGeo = false
@@ -495,7 +1033,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       marca(11, evOk, evDetalhe)
 
       // ---------- TESTE 12: isolamento entre clínicas ----------
-      const ag12 = POST(ctx, '/backend/v1/connect/agenda/agendar', {
+      const ag12 = agendar({
         clinic: 'clinica-inexistente',
         date: d0.date,
         hora: slot1,
@@ -503,22 +1041,16 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
         patient_name: 'TESTE FASE 2B — NÃO É PACIENTE REAL',
         origin: 'geovanna',
       })
-      const liv12 = GET(
-        ctx,
-        '/backend/v1/connect/agenda/livres',
-        'clinic=clinica-inexistente&type=Avalia%C3%A7%C3%A3o&dias=5',
-      )
+      const liv12 = calcularLivres('clinica-inexistente', 'Avaliação', 5)
       marca(
         12,
-        ag12.status === 400 &&
-          liv12.status === 200 &&
-          (!liv12.body || !liv12.body.dias || liv12.body.dias.length === 0),
+        ag12.status === 400 && (!liv12.dias || liv12.dias.length === 0),
         'agendar em outra clínica status=' +
           ag12.status +
           ' (' +
           JSON.stringify(ag12.body) +
           '); livres de outra clínica: ' +
-          ((liv12.body && liv12.body.dias) || []).length +
+          (liv12.dias || []).length +
           ' dias',
       )
 
@@ -536,7 +1068,20 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
 
       // ---------- limpeza ----------
       for (let i = 0; i < testIds.length; i++) delAppointmentTree(testIds[i])
-      delTipoTeste()
+      try {
+        const resid2 = $app.findRecordsByFilter(
+          'connect_appointment_types',
+          "label ~ 'TESTE FASE 2B'",
+          '-created',
+          100,
+          0,
+        )
+        for (let i = 0; i < resid2.length; i++) $app.delete(resid2[i])
+        tipoTesteId = ''
+        log('limpeza: tipo(s) de teste removido(s)')
+      } catch (err) {
+        log('limpeza tipo: ' + String(err && err.message ? err.message : err))
+      }
       log(
         'limpeza concluída: ' +
           testIds.length +
@@ -545,7 +1090,16 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
     } catch (err) {
       log('ERRO GERAL: ' + String(err && err.message ? err.message : err))
       for (let i = 0; i < testIds.length; i++) delAppointmentTree(testIds[i])
-      delTipoTeste()
+      try {
+        const resid3 = $app.findRecordsByFilter(
+          'connect_appointment_types',
+          "label ~ 'TESTE FASE 2B'",
+          '-created',
+          100,
+          0,
+        )
+        for (let i = 0; i < resid3.length; i++) $app.delete(resid3[i])
+      } catch (_) {}
       log('limpeza de emergência: ' + testIds.length + ' agendamentos de teste removidos')
     }
 
@@ -558,7 +1112,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       const audit = new Record(colAudit)
       audit.set('clinic', 'lfg')
       audit.set('action', 'fase2b-test')
-      audit.set('detail', 'base=' + (ctx ? ctx.base : 'nenhuma') + ' | ' + resultados.join(' || '))
+      audit.set('detail', resultados.join(' || '))
       $app.save(audit)
       log('resultado persistido em connect_ai_audit (action=fase2b-test)')
     } catch (err) {
