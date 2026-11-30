@@ -9,7 +9,7 @@
  */
 import pb from '@/lib/pocketbase/client'
 import { getAppointments, type AppointmentRecord } from '@/services/appointments'
-import type { ConnectScheduleConfig } from '@/services/connect'
+import type { ConnectScheduleConfigRecord } from '@/services/connect'
 
 export interface SlotLivre {
   start: string // 'HH:MM'
@@ -97,12 +97,12 @@ export async function getAgendaLivre(opts: {
   const { fromIso, dias, professionalId } = opts
   const filtro = [`clinic = 'lfg'`]
   if (professionalId) filtro.push(`professional = "${professionalId}"`)
-  let configs: ConnectScheduleConfig[] = []
+  let configs: ConnectScheduleConfigRecord[] = []
   try {
     configs = (await pb.collection('connect_schedule_config').getFullList({
       filter: filtro.join(' && '),
       sort: 'weekday',
-    })) as unknown as ConnectScheduleConfig[]
+    })) as unknown as ConnectScheduleConfigRecord[]
   } catch {
     configs = []
   }
