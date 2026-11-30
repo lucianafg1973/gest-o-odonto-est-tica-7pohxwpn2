@@ -357,31 +357,16 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
           }
         }
         const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
-        const regras = $app.findRecordsByFilter(
-          'connect_schedule_config',
-          "clinic = '" + clinic + "' && professional = '" + professionalId + "'",
-          'weekday',
-          50,
-          0,
-        )
+        const cfgList = carregarCfg(clinic, professionalId)
         let cfg = null
         let bloqueioReason = ''
-        for (let i = 0; i < regras.length; i++) {
-          const r = regras[i]
-          const bs = String(r.getString('block_start') || '').slice(0, 10)
-          const be = String(r.getString('block_end') || '').slice(0, 10)
-          if (bs && be && dateISO >= bs && dateISO <= be) {
-            bloqueioReason = r.getString('block_reason') || 'Dia bloqueado'
+        for (let i = 0; i < cfgList.length; i++) {
+          const r = cfgList[i]
+          if (r.block_start && r.block_end && dateISO >= r.block_start && dateISO <= r.block_end) {
+            bloqueioReason = r.block_reason || 'Dia bloqueado'
             continue
           }
-          if (
-            !cfg &&
-            r.getBool('active') &&
-            r.getInt('weekday') === weekday &&
-            r.getString('start_time')
-          ) {
-            cfg = r
-          }
+          if (!cfg && r.active && r.weekday === weekday && r.start) cfg = r
         }
         if (bloqueioReason)
           return { status: 400, body: { error: 'bloqueado', message: bloqueioReason } }
@@ -415,16 +400,16 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
             }
           }
         }
-        const jStart = toMin(cfg.getString('start_time'))
-        const jEnd = toMin(cfg.getString('end_time'))
+        const jStart = toMin(cfg.start)
+        const jEnd = toMin(cfg.end)
         if (iniMin < jStart || fimMin > jEnd) {
           return {
             status: 400,
             body: { error: 'fora_do_expediente', message: 'Horário fora do expediente' },
           }
         }
-        const lStart = cfg.getString('lunch_start') ? toMin(cfg.getString('lunch_start')) : -1
-        const lEnd = cfg.getString('lunch_end') ? toMin(cfg.getString('lunch_end')) : -1
+        const lStart = cfg.lunch_start ? toMin(cfg.lunch_start) : -1
+        const lEnd = cfg.lunch_end ? toMin(cfg.lunch_end) : -1
         if (lStart >= 0 && iniMin < lEnd && lStart < fimMin) {
           return {
             status: 400,
@@ -509,31 +494,16 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
         } catch (_) {}
         const profId = rec.getString('professional')
         const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
-        const regras = $app.findRecordsByFilter(
-          'connect_schedule_config',
-          "clinic = '" + clinic + "'" + (profId ? " && professional = '" + profId + "'" : ''),
-          'weekday',
-          50,
-          0,
-        )
+        const cfgList = carregarCfg(clinic, profId)
         let cfg = null
         let bloqueioReason = ''
-        for (let i = 0; i < regras.length; i++) {
-          const r = regras[i]
-          const bs = String(r.getString('block_start') || '').slice(0, 10)
-          const be = String(r.getString('block_end') || '').slice(0, 10)
-          if (bs && be && dateISO >= bs && dateISO <= be) {
-            bloqueioReason = r.getString('block_reason') || 'Dia bloqueado'
+        for (let i = 0; i < cfgList.length; i++) {
+          const r = cfgList[i]
+          if (r.block_start && r.block_end && dateISO >= r.block_start && dateISO <= r.block_end) {
+            bloqueioReason = r.block_reason || 'Dia bloqueado'
             continue
           }
-          if (
-            !cfg &&
-            r.getBool('active') &&
-            r.getInt('weekday') === weekday &&
-            r.getString('start_time')
-          ) {
-            cfg = r
-          }
+          if (!cfg && r.active && r.weekday === weekday && r.start) cfg = r
         }
         if (bloqueioReason)
           return { status: 400, body: { error: 'bloqueado', message: bloqueioReason } }
@@ -567,16 +537,16 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
             }
           }
         }
-        const jStart = toMin(cfg.getString('start_time'))
-        const jEnd = toMin(cfg.getString('end_time'))
+        const jStart = toMin(cfg.start)
+        const jEnd = toMin(cfg.end)
         if (iniMin < jStart || fimMin > jEnd) {
           return {
             status: 400,
             body: { error: 'fora_do_expediente', message: 'Horário fora do expediente' },
           }
         }
-        const lStart = cfg.getString('lunch_start') ? toMin(cfg.getString('lunch_start')) : -1
-        const lEnd = cfg.getString('lunch_end') ? toMin(cfg.getString('lunch_end')) : -1
+        const lStart = cfg.lunch_start ? toMin(cfg.lunch_start) : -1
+        const lEnd = cfg.lunch_end ? toMin(cfg.lunch_end) : -1
         if (lStart >= 0 && iniMin < lEnd && lStart < fimMin) {
           return {
             status: 400,
