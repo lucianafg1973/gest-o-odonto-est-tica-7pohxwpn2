@@ -1,14 +1,15 @@
 /**
  * FASE 2 — LFG Connect AI · service da AGENDA DO SISTEMA (coleção appointments)
  *
- * - AgendaTab lê os compromissos REAIS (getAppointments) + horários livres
- *   calculados de connect_schedule_config / connect_schedule_blocks;
+ * - ConnectAgenda lê os compromissos REAIS (getAppointments) + horários livres
+ *   calculados de connect_schedule_config (bloqueios em block_start/block_end/
+ *   block_reason — NÃO existe coleção connect_schedule_blocks);
  * - O Simulador chama as rotas do hook connect_agenda.js com
  *   `simulacao: true` — nada é gravado nos dados reais.
  */
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { getAppointments, type AppointmentRecord } from '@/services/appointments'
-import type { ConnectScheduleConfig, ConnectScheduleBlock } from '@/services/connect'
+import type { ConnectScheduleConfig } from '@/services/connect'
 
 export interface SlotLivre {
   start: string // 'HH:MM'
@@ -73,23 +74,29 @@ export function diaSemanaDe(iso: string): number {
 
 /** Compromissos que ocupam horário (não cancelados, não all-day, com hora). */
 export function isCompromissoOcupante(a: AppointmentRecord): boolean {
-  return a.status !== 'cancelado' && !a.is_all_day && !!a.start_time && !!a.end_time
+  return (
+    a.status !== 'desmarcado_clinica' &&
+    a.status !== 'desmarcado_paciente' &&
+    !a.is_all_day &&
+    !!a.start_time &&
+    !!a.end_time
+  )
 }
 
 /**
  * Calcula os dias com janelas/livres — mesma lógica do hook connect_agenda.js,
- * no cliente, para pintar a grade. Horário excepcional substitui o expediente;
- * bloqueio sem horário (férias/feriado/viagem) fecha o dia inteiro.
+ * no cliente, para pintar a grade. Bloqueio de dia inteiro (block_start
+ * vazio ou == block_end com block_reason) fecha o dia.
  */
 export async function getAgendaLivre(opts: {
   fromIso: string
   dias: number
-  unit?: string
+  professionalId?: string
   appointments?: AppointmentRecord[] // opcional: reusa lista já carregada
 }): Promise<LivresResponse> {
-  const { fromIso, dias, unit } = opts
+  const { fromIso, dias, professionalId } = opts
   const filtro = [`clinic = 'lfg'`]
-  if (unit) filtro.push(`unit = "${unit}"`)
+  if (professionalId) filtro.push(`professional = "${professionalId}"`)
   let configs: ConnectScheduleConfig[] = []
   try {
     configs = (await pb.collection('connect_schedule_config').getFullList({
@@ -98,14 +105,6 @@ export async function getAgendaLivre(opts: {
     })) as unknown as ConnectScheduleConfig[]
   } catch {
     configs = []
-  }
-  let blocos: ConnectScheduleBlock[] = []
-  try {
-    blocos = (await pb.collection('connect_schedule_blocks').getFullList({
-      filter: 'active = true',
-    })) as unknown as ConnectScheduleBlock[]
-  } catch {
-    blocos = []
   }
 
   const appts =
@@ -127,48 +126,46 @@ export async function getAgendaLivre(opts: {
     const iso = somarDias(fromIso, i)
     const wd = diaSemanaDe(iso)
     let janelas: SlotLivre[] = []
+    let bloqueadoDiaInteiro = false
     for (const c of configs) {
       if (Number(c.weekday) !== wd) continue
+      // Bloqueio de dia inteiro: block_start==block_end com data, ou reason sem hora
+      const bs = String(c.block_start || '')
+      const be = String(c.block_end || '')
+      if (bs && be && bs === be) {
+        bloqueadoDiaInteiro = true
+        continue
+      }
+      if (!c.start_time || !c.end_time) continue
       const ini = toMin(c.start_time)
       const fim = toMin(c.end_time)
+      let partes: SlotLivre[] = [{ start: toHHMM(ini), end: toHHMM(fim) }]
       if (c.lunch_start && c.lunch_end) {
         const li = toMin(c.lunch_start)
         const lf = toMin(c.lunch_end)
-        if (li > ini) janelas.push({ start: toHHMM(ini), end: toHHMM(li) })
-        if (lf < fim) janelas.push({ start: toHHMM(lf), end: toHHMM(fim) })
-      } else {
-        janelas.push({ start: toHHMM(ini), end: toHHMM(fim) })
+        partes = [
+          { start: toHHMM(ini), end: toHHMM(Math.max(ini, li)) },
+          { start: toHHMM(Math.min(fim, lf)), end: toHHMM(fim) },
+        ].filter((p) => toMin(p.start) < toMin(p.end))
       }
-    }
-    // Bloqueios e horários excepcionais
-    let bloqueadoDiaInteiro = false
-    let excepcional: SlotLivre | null = null
-    for (const bl of blocos) {
-      const bIni = String(bl.date_start).slice(0, 10)
-      const bFim = String(bl.date_end || bl.date_start).slice(0, 10)
-      if (iso < bIni || iso > bFim) continue
-      if (bl.kind === 'horario_excepcional') {
-        excepcional = { start: toHHMM(toMin(bl.start_time)), end: toHHMM(toMin(bl.end_time)) }
-        continue
-      }
-      if (!bl.start_time || !bl.end_time) bloqueadoDiaInteiro = true
-      else {
-        const bs = toMin(bl.start_time)
-        const be = toMin(bl.end_time)
+      // Bloqueio parcial (block_start/block_end com HH:MM): corta as janelas
+      if (bs && be && bs !== be && !bs.includes('-') && be.includes(':')) {
+        const bi = toMin(bs)
+        const bf = toMin(be)
         const novas: SlotLivre[] = []
-        for (const w of janelas) {
-          if (be <= toMin(w.start) || bs >= toMin(w.end)) {
+        for (const w of partes) {
+          if (bf <= toMin(w.start) || bi >= toMin(w.end)) {
             novas.push(w)
             continue
           }
-          if (bs > toMin(w.start)) novas.push({ start: w.start, end: toHHMM(bs) })
-          if (be < toMin(w.end)) novas.push({ start: toHHMM(be), end: w.end })
+          if (bi > toMin(w.start)) novas.push({ start: w.start, end: toHHMM(bi) })
+          if (bf < toMin(w.end)) novas.push({ start: toHHMM(bf), end: w.end })
         }
-        janelas = novas
+        partes = novas
       }
+      janelas.push(...partes)
     }
     if (bloqueadoDiaInteiro) janelas = []
-    else if (excepcional) janelas = [excepcional]
 
     // Compromissos → livres
     let livres: SlotLivre[] = janelas.map((w) => ({ ...w }))
@@ -196,38 +193,48 @@ export async function getAgendaLivre(opts: {
 
 /** Rotas do hook connect_agenda.js (PocketBase pb_hooks, autenticadas). */
 export async function getDisponibilidade(params: {
-  unidade?: string
-  duration_minutes?: number
+  clinic?: string
+  type?: string
   dias?: number
-  limite?: number
-}): Promise<OpcoesPorDia[]> {
-  const res = await pb.send<{ ok: boolean; opcoes: OpcoesPorDia[] }>(
-    '/backend/v1/connect/agenda/disponibilidade',
-    { method: 'POST', body: params },
+}): Promise<{ type?: string; duration_minutes?: number; dias: OpcoesPorDia[] }> {
+  const qs = new URLSearchParams(
+    Object.entries(params).reduce<Record<string, string>>((acc, [k, v]) => {
+      if (v !== undefined && v !== '') acc[k] = String(v)
+      return acc
+    }, {}),
+  ).toString()
+  const res = await pb.send<{ type?: string; duration_minutes?: number; dias: OpcoesPorDia[] }>(
+    `/backend/v1/connect/agenda/livres${qs ? '?' + qs : ''}`,
+    { method: 'GET' },
   )
-  return res?.opcoes ?? []
+  return { type: res?.type, duration_minutes: res?.duration_minutes, dias: res?.dias ?? [] }
 }
 
 export interface AgendarResult {
-  ok: boolean
+  ok?: boolean
+  id?: string
   appointment_id?: string
+  date?: string
+  start?: string
+  end?: string
   status?: string
   pending_payment?: boolean
-  code?: string
+  origin?: string
+  error?: string
   message?: string
-  livres?: [string, string][]
+  livres?: string[]
 }
 
 export async function agendar(params: {
+  clinic?: string
   date: string
-  start_time: string
-  duration_minutes: number
-  nome: string
-  telefone?: string
-  tipo_id?: string
-  unidade?: string
-  lead_id?: string
-  origem?: string
+  hora: string
+  type?: string
+  patient?: string
+  patient_name?: string
+  professional?: string
+  source_lead?: string
+  origin?: string // geovanna | manual
   simulacao?: boolean
 }): Promise<AgendarResult> {
   return (await pb.send<AgendarResult>('/backend/v1/connect/agenda/agendar', {
@@ -237,9 +244,11 @@ export async function agendar(params: {
 }
 
 export async function remarcar(params: {
-  appointment_id: string
+  appointment: string
   date: string
-  start_time: string
+  hora: string
+  reason?: string
+  origin?: string
   simulacao?: boolean
 }): Promise<AgendarResult> {
   return (await pb.send<AgendarResult>('/backend/v1/connect/agenda/remarcar', {
@@ -249,8 +258,9 @@ export async function remarcar(params: {
 }
 
 export async function cancelar(params: {
-  appointment_id: string
-  motivo?: string
+  appointment: string
+  reason?: string
+  origin?: string // manual → desmarcado_clinica | geovanna → desmarcado_paciente
   simulacao?: boolean
 }): Promise<AgendarResult> {
   return (await pb.send<AgendarResult>('/backend/v1/connect/agenda/cancelar', {
