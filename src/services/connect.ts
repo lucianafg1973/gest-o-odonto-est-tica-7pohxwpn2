@@ -124,6 +124,7 @@ export interface ConnectConversationRecord {
   unit?: string
   source?: string
   is_simulation?: boolean
+  agent_conversation_id?: string
   first_contact_at?: string
   created: string
   updated: string
@@ -566,13 +567,23 @@ export interface ConnectChatStreamHandlers {
   onError: (err: string) => void
 }
 
+/** Ids devolvidos pelo hook: conversa nativa do agente (memória) + espelho local. */
+export interface ConnectChatMeta {
+  agentConversationId?: string
+  conversaId?: string
+}
+
 const BACKEND_URL = (import.meta.env.VITE_POCKETBASE_URL || pb.baseUrl || '').replace(/\/$/, '')
 
 export const streamConnectChat = async (
   message: string,
   handlers: ConnectChatStreamHandlers,
-  opts?: { context?: ConnectChatContext; conversaId?: string },
-): Promise<void> => {
+  opts?: {
+    context?: ConnectChatContext
+    conversaId?: string
+    agentConversationId?: string
+  },
+): Promise<ConnectChatMeta | undefined> => {
   try {
     const token = pb.authStore.token
     const res = await fetch(`${BACKEND_URL}/backend/v1/connect/chat`, {
@@ -586,6 +597,7 @@ export const streamConnectChat = async (
         clinic: CONNECT_CLINIC,
         origem: 'simulacao',
         conversa_id: opts?.conversaId,
+        agent_conversation_id: opts?.agentConversationId,
         context: opts?.context || {},
       }),
     })
@@ -630,8 +642,13 @@ export const streamConnectChat = async (
       }
     }
     handlers.onDone(full)
+    return {
+      agentConversationId: res.headers.get('X-Agent-Conversation-Id') || undefined,
+      conversaId: res.headers.get('X-Conversa-Id') || undefined,
+    }
   } catch (err: any) {
     handlers.onError(String(err?.message || err))
+    return undefined
   }
 }
 

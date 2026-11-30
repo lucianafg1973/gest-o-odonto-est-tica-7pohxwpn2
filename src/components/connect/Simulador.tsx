@@ -54,6 +54,7 @@ export function Simulador() {
   const [conversa, setConversa] = useState<ConnectConversationRecord | null>(null)
   const [corrigirDe, setCorrigirDe] = useState<string | null>(null)
   const [corrigirTexto, setCorrigirTexto] = useState('')
+  const agentConvIdRef = useRef<string>('')
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export function Simulador() {
     setConversa(null)
     setMsgs([])
     setCorrigirDe(null)
+    agentConvIdRef.current = ''
   }
 
   const loadMessages = useCallback(async (convId: string) => {
@@ -132,9 +134,13 @@ export function Simulador() {
       },
       {
         conversaId: conversa?.id,
+        agentConversationId: agentConvIdRef.current || conversa?.agent_conversation_id || undefined,
         context: { procedimento, unidade, perfil },
       },
-    )
+    ).then((meta) => {
+      // id da conversa NATIVA do agente (memória da Geovanna) — persiste na sessão
+      if (meta?.agentConversationId) agentConvIdRef.current = meta.agentConversationId
+    })
     // sending é liberado em onDone/onError; caso onDone tenha recarregado, já liberou lá
     setSending(false)
   }

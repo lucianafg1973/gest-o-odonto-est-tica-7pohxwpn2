@@ -37,13 +37,13 @@ routerAdd(
     let takeover = false
     let convRec = null
     try {
-      const settings = app.findFirstRecordByFilter('connect_settings', "clinic = '" + clinic + "'")
+      const settings = $app.findFirstRecordByFilter('connect_settings', "clinic = '" + clinic + "'")
       paused = settings.getBool('ai_paused')
     } catch (_) {}
     // Se já existe conversa local (retomada/continuação), espelha o estado dela.
     if (body.conversa_id) {
       try {
-        convRec = app.findRecordById('connect_conversations', String(body.conversa_id))
+        convRec = $app.findRecordById('connect_conversations', String(body.conversa_id))
         takeover = convRec.getBool('human_takeover')
         if (convRec.getBool('ai_paused')) paused = true
       } catch (_) {}
@@ -64,11 +64,21 @@ routerAdd(
     }
 
     /* ---------- Conversa nativa (plataforma cria/garante o id) ---------- */
+    // A conversa nativa do agente é a MEMÓRIA da Geovanna. O id é persistido na
+    // conversa espelho (connect_conversations.agent_conversation_id) para a
+    // memória sobreviver a recarregamentos/novas sessões do Simulador.
     let conv
+    let agentConvId = String(body.agent_conversation_id || '')
+    try {
+      if (!agentConvId && convRec) {
+        const salvo = String(convRec.getString('agent_conversation_id') || '')
+        if (salvo) agentConvId = salvo
+      }
+    } catch (_) {}
     try {
       conv = agent.getOrCreateConversation({
         user_id: userId,
-        id: body.agent_conversation_id || null,
+        id: agentConvId || null,
         title: 'Connect — ' + origem,
       })
     } catch (err) {
@@ -103,7 +113,7 @@ routerAdd(
     let convIdLocal = convRec ? convRec.id : ''
     try {
       if (!convIdLocal) {
-        const col = app.findCollectionByNameOrId('connect_conversations')
+        const col = $app.findCollectionByNameOrId('connect_conversations')
         const rec = new Record(col)
         rec.set('clinic', clinic)
         rec.set('contact', 'simulado')
@@ -115,17 +125,25 @@ routerAdd(
         rec.set('unit', String(contexto.unidade || ''))
         rec.set('ai_paused', false)
         rec.set('human_takeover', false)
-        app.save(rec)
+        rec.set('agent_conversation_id', conv.id)
+        $app.save(rec)
         convIdLocal = rec.id
+      } else if (convRec) {
+        try {
+          if (!String(convRec.getString('agent_conversation_id') || '')) {
+            convRec.set('agent_conversation_id', conv.id)
+            $app.save(convRec)
+          }
+        } catch (_) {}
       }
-      const mCol = app.findCollectionByNameOrId('connect_messages')
+      const mCol = $app.findCollectionByNameOrId('connect_messages')
       const mRec = new Record(mCol)
       mRec.set('clinic', clinic)
       mRec.set('conversation', convIdLocal)
       mRec.set('direction', 'in')
       mRec.set('text', message)
       mRec.set('origin', origem)
-      app.save(mRec)
+      $app.save(mRec)
       audit(clinic, 'chat_message', convIdLocal, conv.id, 'origem=' + origem)
     } catch (err) {
       console.log('[connect/chat] espelho local: ' + String(err && err.message ? err.message : err))
@@ -146,18 +164,18 @@ routerAdd(
           if (r && r.event === 'chunk' && r.data && r.data.content) resposta += r.data.content
           if (r && r.event === 'done' && resposta) {
             try {
-              const mCol = app.findCollectionByNameOrId('connect_messages')
+              const mCol = $app.findCollectionByNameOrId('connect_messages')
               const mRec = new Record(mCol)
               mRec.set('clinic', clinic)
               mRec.set('conversation', convIdLocal)
               mRec.set('direction', 'out')
               mRec.set('text', resposta)
               mRec.set('origin', origem)
-              app.save(mRec)
+              $app.save(mRec)
               try {
-                const c = app.findRecordById('connect_conversations', convIdLocal)
+                const c = $app.findRecordById('connect_conversations', convIdLocal)
                 c.set('last_message', resposta.slice(0, 500))
-                app.save(c)
+                $app.save(c)
               } catch (_) {}
             } catch (err) {
               console.log(
@@ -190,14 +208,14 @@ routerAdd(
 
     function audit(cl, action, conversation, messageRef, detail) {
       try {
-        const col = app.findCollectionByNameOrId('connect_ai_audit')
+        const col = $app.findCollectionByNameOrId('connect_ai_audit')
         const rec = new Record(col)
         rec.set('clinic', cl)
         rec.set('action', action)
         rec.set('conversation', conversation)
         rec.set('message_ref', messageRef)
         rec.set('detail', detail || '')
-        app.save(rec)
+        $app.save(rec)
       } catch (err) {
         console.log('[connect/chat] auditoria: ' + String(err && err.message ? err.message : err))
       }
@@ -218,7 +236,7 @@ routerAdd(
     if (!userId) return e.unauthorizedError('Autenticação necessária')
     const conversaId = e.request.pathValue('conversaId')
     try {
-      const list = app.findRecordsByFilter(
+      const list = $app.findRecordsByFilter(
         'connect_messages',
         'conversation = "' + conversaId + '"',
         '-created',
