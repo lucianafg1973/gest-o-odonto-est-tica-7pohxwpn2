@@ -104,9 +104,31 @@ export interface ConnectSettingsRecord {
   ai_paused?: boolean
   logo_url?: string
   timezone?: string
+  /** Tier do agente nativo geovanna-connect: "reasoning" (mais capaz, padrão) | "fast" (econômico). */
+  ai_model?: AiModelTier
   created: string
   updated: string
 }
+
+/** Tiers aceitos pela plataforma Skip Cloud para agentes nativos. */
+export const AI_MODEL_TIERS = [
+  {
+    value: 'reasoning' as const,
+    label: 'Mais capaz (reasoning)',
+    hint: 'Máxima naturalidade e interpretação de contexto — recomendado para conversão comercial. Consumo maior por mensagem.',
+  },
+  {
+    value: 'fast' as const,
+    label: 'Econômico (fast)',
+    hint: 'Respostas mais rápidas e baratas, com menos profundidade de raciocínio.',
+  },
+] as const
+
+export type AiModelTier = (typeof AI_MODEL_TIERS)[number]['value']
+export const isAiModelTier = (v: string | undefined | null): v is AiModelTier =>
+  v === 'reasoning' || v === 'fast'
+export const aiModelTierLabel = (v: string | undefined | null) =>
+  AI_MODEL_TIERS.find((t) => t.value === v)?.label || v || '—'
 
 export interface ConnectConversationRecord {
   id: string

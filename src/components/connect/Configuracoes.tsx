@@ -10,6 +10,9 @@ import { useToast } from '@/hooks/use-toast'
 import {
   getConnectSettings,
   updateConnectSettings,
+  AI_MODEL_TIERS,
+  isAiModelTier,
+  type AiModelTier,
   type ConnectSettingsRecord,
 } from '@/services/connect'
 
@@ -32,6 +35,7 @@ export function Configuracoes() {
   const [assistantName, setAssistantName] = useState('')
   const [greeting, setGreeting] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
+  const [aiModel, setAiModel] = useState<AiModelTier>('reasoning')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
 
@@ -46,6 +50,7 @@ export function Configuracoes() {
           'Olá, sou a Geovanna, assistente da Dra. Luciana Granja e para que eu possa conduzir o seu atendimento de forma personalizada, por gentileza, me informe seu nome que já respondo a sua pergunta.',
       )
       setLogoUrl(rec?.logo_url || '')
+      setAiModel(isAiModelTier(rec?.ai_model) ? rec!.ai_model! : 'reasoning')
     } catch (err: any) {
       toast({
         title: 'Erro ao carregar configurações',
@@ -69,6 +74,7 @@ export function Configuracoes() {
         assistant_name: assistantName.trim() || 'Geovanna',
         default_greeting: greeting.trim(),
         logo_url: logoUrl.trim(),
+        ai_model: aiModel,
       })
       setS(rec)
       toast({ title: 'Configurações salvas' })
@@ -158,6 +164,35 @@ export function Configuracoes() {
               que já respondo a sua pergunta."
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Modelo de IA do agente (tier) */}
+      <Card className="bg-white border-[#D8C4AA]">
+        <CardContent className="p-4 space-y-3">
+          <p className="font-semibold text-[#49392F]">Modelo de IA da Geovanna</p>
+          <p className="text-xs text-[#49392F]/60">
+            Vale para o Simulador e para o atendimento real (é o mesmo agente). Após salvar, o novo
+            modelo passa a valer nas próximas mensagens.
+          </p>
+          <div className="grid gap-1.5">
+            <Label htmlFor="cfg-ai-model">Tier do modelo</Label>
+            <select
+              id="cfg-ai-model"
+              value={aiModel}
+              onChange={(e) => setAiModel(e.target.value === 'fast' ? 'fast' : 'reasoning')}
+              className="h-9 rounded-md border border-[#D8C4AA] bg-[#F5F0E7] px-3 text-sm text-[#49392F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B3925B]"
+            >
+              {AI_MODEL_TIERS.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-[11px] text-[#49392F]/50">
+            {AI_MODEL_TIERS.find((t) => t.value === aiModel)?.hint}
+          </p>
         </CardContent>
       </Card>
 
