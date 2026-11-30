@@ -32,8 +32,9 @@ routerAdd(
     if (!userId) return e.unauthorizedError('Autenticação necessária')
     const q = e.requestInfo().query || {}
     const clinic = String(q.clinic || 'lfg')
-    const typeCode = String(q.type || 'avaliacao')
+    const typeLabel = String(q.type || 'Avaliação')
     const dias = Math.min(Math.max(parseInt(q.dias || '14', 10) || 14, 1), 45)
+    const profId = String(q.professional || '')
 
     // ---- auxiliares (escopo do callback) ----
     function toHHMM(min) {
@@ -54,14 +55,11 @@ routerAdd(
       const d = new Date(iso + 'T12:00:00Z')
       return d.getUTCDay() // 0=dom, 2=ter, 4=qui, 5=sex
     }
-    function carregarCfg(cl) {
-      const rows = $app.findRecordsByFilter(
-        'connect_schedule_config',
-        "clinic = '" + cl + "'",
-        'weekday',
-        50,
-        0,
-      )
+    function carregarCfg(cl, prof) {
+      // professional agora é relation — filtra pelo id quando informado
+      let filtro = "clinic = '" + cl + "'"
+      if (prof) filtro += " && professional = '" + prof + "'"
+      const rows = $app.findRecordsByFilter('connect_schedule_config', filtro, 'weekday', 50, 0)
       const cfg = []
       for (let i = 0; i < rows.length; i++) {
         cfg.push({
@@ -74,9 +72,15 @@ routerAdd(
           block_start: rows[i].getString('block_start'),
           block_end: rows[i].getString('block_end'),
           block_reason: rows[i].getString('block_reason'),
+          professional: rows[i].getString('professional'),
         })
       }
       return cfg
+    }
+    // Bloqueio de dia inteiro: block_start == block_end (datas iguais) — nesse caso
+    // a janela do dia é zerada. Bloqueio parcial: block_start/block_end com HH:MM.
+    function diaInteiroBloqueado(cfgDia) {
+      return cfgDia.block_start && cfgDia.block_end && cfgDia.block_start === cfgDia.block_end
     }
     function janelasDoDia(cfgList, weekday, dateISO) {
       const janelas = []
@@ -140,11 +144,10 @@ routerAdd(
     }
     function ocupantesDoDia(cl, dateISO) {
       const filtro =
-        'clinic = "' +
-        cl +
-        '" && starts_with(date, "' +
+        'starts_with(date, "' +
         dateISO +
         '") && ' +
+        (profId ? 'professional = "' + profId + '" && ' : '') +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
       let rows = []
       try {
@@ -164,13 +167,13 @@ routerAdd(
 
     // ---- execução ----
     try {
-      const cfgList = carregarCfg(clinic)
+      const cfgList = carregarCfg(clinic, profId)
       // tipo (duração + política)
       let tipo = null
       try {
         tipo = $app.findFirstRecordByFilter(
           'connect_appointment_types',
-          "clinic = '" + clinic + "' && code = '" + typeCode + "'",
+          "clinic = '" + clinic + "' && label ~ '" + typeLabel.replace(/'/g, "\\'") + "'",
         )
       } catch (_) {}
       const duracao = tipo ? tipo.getInt('duration_minutes') || 60 : 60
@@ -184,12 +187,13 @@ routerAdd(
         const weekday = weekdayInTZ(dateISO)
         const janelas = janelasDoDia(cfgList, weekday, dateISO)
         if (!janelas.length) continue
+        if (diaInteiroBloqueado(janelas[0])) continue
         const ocupados = ocupantesDoDia(clinic, dateISO)
         const livres = minutosLivres(janelas, ocupados, duracao, slotStep)
         if (!livres.length) continue
         porDia.push({ date: dateISO, weekday: weekday, livres: livres.slice(0, 3) })
       }
-      return e.json(200, { type: typeCode, duration_minutes: duracao, dias: porDia })
+      return e.json(200, { type: typeLabel, duration_minutes: duracao, dias: porDia })
     } catch (err) {
       return e.json(500, { error: String(err && err.message ? err.message : err) })
     }
@@ -206,6 +210,7 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const clinic = String(q.clinic || 'lfg')
     const dateISO = String(q.date || '')
+    const profId = String(q.professional || '')
 
     function toMin(hhmm) {
       const parts = String(hhmm || '').split(':')
@@ -222,37 +227,61 @@ routerAdd(
     }
     try {
       const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
-      let cfg = null
-      try {
-        cfg = $app.findFirstRecordByFilter(
+      // regras do dia (expediente + bloqueios) — relation professional
+      const regras = $app
+        .findRecordsByFilter(
           'connect_schedule_config',
-          "clinic = '" + clinic + "' && weekday = " + weekday,
+          "clinic = '" + clinic + "'" + (profId ? " && professional = '" + profId + "'" : ''),
+          'weekday',
+          50,
+          0,
         )
-      } catch (_) {}
+        .filter(function (r) {
+          return r.getInt('weekday') === weekday
+        })
+      let janela = null
       let bloqueio = null
-      if (cfg && cfg.getBool('blocked')) {
-        bloqueio = { reason: cfg.getString('block_reason') || 'Bloqueado' }
-      } else if (cfg && cfg.getString('block_start')) {
-        bloqueio = {
-          start: cfg.getString('block_start'),
-          end: cfg.getString('block_end'),
-          reason: cfg.getString('block_reason') || 'Bloqueio',
+      for (let i = 0; i < regras.length; i++) {
+        const r = regras[i]
+        const bStart = r.getString('block_start')
+        const bEnd = r.getString('block_end')
+        if (bStart && bEnd && bStart === bEnd) {
+          bloqueio = { all_day: true, reason: r.getString('block_reason') || 'Bloqueado' }
+          continue
+        }
+        if (bStart && bEnd) {
+          bloqueio = { start: bStart, end: bEnd, reason: r.getString('block_reason') || 'Bloqueio' }
+        }
+        if (!janela && r.getBool('active') && r.getString('start_time')) {
+          janela = {
+            start: r.getString('start_time'),
+            end: r.getString('end_time'),
+            lunch_start: r.getString('lunch_start'),
+            lunch_end: r.getString('lunch_end'),
+          }
         }
       }
       let agendamentos = []
       try {
-        const filtro = 'clinic = "' + clinic + '" && starts_with(date, "' + dateISO + '")'
+        // origin/pending_payment/connect_type existem (migração 22); expand resolve patient e connect_type
+        const filtro = 'starts_with(date, "' + dateISO + '")'
         const rows = $app.findRecordsByFilter('appointments', filtro, 'start_time', 200, 0)
         for (let i = 0; i < rows.length; i++) {
           const r = rows[i]
           let patientName = ''
           let patientPhone = ''
+          let typeName = ''
           try {
-            const p = r.expand().patient
+            const exp = r.expand('patient')
+            const p = exp.patient
             if (p) {
               patientName = p.getString('name')
               patientPhone = p.getString('phone')
             }
+          } catch (_) {}
+          try {
+            const exp2 = r.expand('connect_type')
+            if (exp2.connect_type) typeName = exp2.connect_type.getString('label')
           } catch (_) {}
           agendamentos.push({
             id: r.id,
@@ -261,10 +290,12 @@ routerAdd(
             start: r.getString('start_time'),
             end: r.getString('end_time'),
             status: r.getString('status'),
+            entry_kind: r.getString('entry_kind'),
+            entry_title: r.getString('entry_title'),
             origin: r.getString('origin') || 'manual',
             pending_payment: r.getBool('pending_payment'),
-            type: r.getString('connect_type') || '',
-            title: r.getString('title'),
+            type: typeName,
+            professional: r.getString('professional'),
           })
         }
       } catch (err) {
@@ -273,15 +304,7 @@ routerAdd(
       return e.json(200, {
         date: dateISO,
         weekday: weekday,
-        janela:
-          cfg && cfg.getBool('active')
-            ? {
-                start: cfg.getString('start_time'),
-                end: cfg.getString('end_time'),
-                lunch_start: cfg.getString('lunch_start'),
-                lunch_end: cfg.getString('lunch_end'),
-              }
-            : null,
+        janela: janela,
         bloqueio: bloqueio,
         agendamentos: agendamentos,
       })
@@ -336,11 +359,12 @@ routerAdd(
     const clinic = String(body.clinic || 'lfg')
     const dateISO = String(body.date || '')
     const hora = String(body.hora || '')
-    const typeCode = String(body.type || 'avaliacao')
+    const typeLabel = String(body.type || 'Avaliação')
     const patientId = String(body.patient || '')
     const patientName = String(body.patient_name || '')
     const sourceLead = String(body.source_lead || '')
     const origem = String(body.origin || 'geovanna') // geovanna | manual
+    const professionalId = String(body.professional || 'qom9wb9ng97gkfm')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO) || !/^\d{2}:\d{2}$/.test(hora)) {
       return e.badRequestError('Data (yyyy-mm-dd) e hora (HH:MM) são obrigatórias')
     }
@@ -354,7 +378,7 @@ routerAdd(
       try {
         tipo = $app.findFirstRecordByFilter(
           'connect_appointment_types',
-          "clinic = '" + clinic + "' && code = '" + typeCode + "'",
+          "clinic = '" + clinic + "' && label ~ '" + typeLabel.replace(/'/g, "\\'") + "'",
         )
       } catch (_) {}
       const duracao = tipo ? tipo.getInt('duration_minutes') || 60 : 60
@@ -368,26 +392,56 @@ routerAdd(
         })
       }
 
-      // config do dia (expediente + bloqueios)
+      // config do dia (expediente + bloqueios) — agenda multi-profissional
       const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
+      const regras = $app.findRecordsByFilter(
+        'connect_schedule_config',
+        "clinic = '" + clinic + "' && professional = '" + professionalId + "'",
+        'weekday',
+        50,
+        0,
+      )
       let cfg = null
-      try {
-        cfg = $app.findFirstRecordByFilter(
-          'connect_schedule_config',
-          "clinic = '" + clinic + "' && weekday = " + weekday,
-        )
-      } catch (_) {}
-      if (!cfg || !cfg.getBool('active')) {
+      let cfgBloqueio = null
+      for (let i = 0; i < regras.length; i++) {
+        const r = regras[i]
+        if (r.getInt('weekday') !== weekday) continue
+        if (r.getBool('active')) {
+          if (!cfg && r.getString('start_time')) cfg = r
+          continue // expediente não bloqueia
+        }
+        // regra inativa = exceção/bloqueio
+        const bStart = r.getString('block_start')
+        const bEnd = r.getString('block_end')
+        if (bStart && bEnd) cfgBloqueio = r
+      }
+      if (
+        cfgBloqueio &&
+        (!cfgBloqueio.getString('block_start') || !cfgBloqueio.getString('block_end'))
+      ) {
+        // exceção com datas: bloqueia o dia inteiro
+        return e.json(400, {
+          error: 'bloqueado',
+          message: cfgBloqueio.getString('block_reason') || 'Dia bloqueado',
+        })
+      }
+      if (!cfg) {
         return e.json(400, { error: 'fora_do_expediente', message: 'Sem expediente neste dia' })
       }
-      const bStart = cfg.getString('block_start')
-      const bEnd = cfg.getString('block_end')
+      const bStart = cfgBloqueio ? cfgBloqueio.getString('block_start') : ''
+      const bEnd = cfgBloqueio ? cfgBloqueio.getString('block_end') : ''
+      if (bStart && bEnd && bStart === bEnd) {
+        return e.json(400, {
+          error: 'bloqueado',
+          message: cfgBloqueio.getString('block_reason') || 'Dia bloqueado',
+        })
+      }
       if (bStart && bEnd) {
         const hm = toMin(hora)
         if (hm >= toMin(bStart) && hm < toMin(bEnd)) {
           return e.json(400, {
             error: 'bloqueado',
-            message: cfg.getString('block_reason') || 'Horário bloqueado',
+            message: cfgBloqueio.getString('block_reason') || 'Horário bloqueado',
           })
         }
       }
@@ -396,13 +450,14 @@ routerAdd(
       const iniMin = toMin(hora)
       const fimMin = iniMin + duracao
 
-      // REVALIDAÇÃO IMEDIATA: conflito com agendamentos existentes ativos
+      // REVALIDAÇÃO IMEDIATA: conflito por PROFISSIONAL com duração integral —
+      // a agenda é multi-profissional; não olha compromissos de outros.
       const filtroOcup =
-        'clinic = "' +
-        clinic +
-        '" && starts_with(date, "' +
+        'starts_with(date, "' +
         dateISO +
-        '") && ' +
+        '") && professional = "' +
+        professionalId +
+        '" && ' +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
       const ocup = $app.findRecordsByFilter('appointments', filtroOcup, 'start_time', 200, 0)
       for (let i = 0; i < ocup.length; i++) {
@@ -434,7 +489,7 @@ routerAdd(
       if (patientId) {
         for (let i = 0; i < ocup.length; i++) {
           try {
-            const p = ocup[i].expand().patient
+            const p = ocup[i].expand('patient').patient
             if (p && p.id === patientId) {
               return e.json(409, {
                 error: 'duplicado',
@@ -447,23 +502,23 @@ routerAdd(
         }
       }
 
-      // política do tipo → reserva pendente?
+      // política do tipo → reserva pendente? (campo do tipo, migração 20)
       const pending = tipo ? tipo.getBool('pending_payment') : false
 
       const col = $app.findCollectionByNameOrId('appointments')
       const rec = new Record(col)
-      rec.set('clinic', clinic)
       rec.set('date', dateISO)
       rec.set('start_time', toHHMM(iniMin))
       rec.set('end_time', toHHMM(fimMin))
       rec.set('status', 'agendado')
+      rec.set('entry_kind', 'consulta')
+      rec.set('entry_title', tipo ? tipo.getString('label') : typeLabel)
       rec.set('origin', origem)
-      rec.set('connect_type', typeCode)
+      rec.set('professional', professionalId)
+      if (tipo) rec.set('connect_type', tipo.id)
       rec.set('pending_payment', pending)
       if (patientId) rec.set('patient', patientId)
-      if (patientName && !patientId) rec.set('title', 'Connect — ' + patientName)
       if (sourceLead) rec.set('source_lead', sourceLead)
-      if (tipo) rec.set('title', rec.getString('title') || tipo.getString('name'))
       $app.save(rec)
       registrarEventoStatus(
         rec.id,
@@ -546,36 +601,50 @@ routerAdd(
       }
       let duracao = toMin(rec.getString('end_time')) - toMin(rec.getString('start_time'))
       if (duracao <= 0) duracao = 60
-      const typeCode = rec.getString('connect_type')
-      if (typeCode) {
+      // duração do tipo de atendimento (relation connect_type)
+      let typeId = ''
+      try {
+        const expT = rec.expand('connect_type')
+        if (expT.connect_type) typeId = expT.connect_type.id
+      } catch (_) {}
+      if (typeId) {
         try {
-          const tipo = $app.findFirstRecordByFilter(
-            'connect_appointment_types',
-            "clinic = '" + clinic + "' && code = '" + typeCode + "'",
-          )
+          const tipo = $app.findRecordById('connect_appointment_types', typeId)
           if (tipo) duracao = tipo.getInt('duration_minutes') || duracao
         } catch (_) {}
       }
 
+      const profId = rec.getString('professional')
       const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
+      const regras = $app.findRecordsByFilter(
+        'connect_schedule_config',
+        "clinic = '" + clinic + "'" + (profId ? " && professional = '" + profId + "'" : ''),
+        'weekday',
+        50,
+        0,
+      )
       let cfg = null
-      try {
-        cfg = $app.findFirstRecordByFilter(
-          'connect_schedule_config',
-          "clinic = '" + clinic + "' && weekday = " + weekday,
-        )
-      } catch (_) {}
+      let cfgBloqueio = null
+      for (let i = 0; i < regras.length; i++) {
+        const r = regras[i]
+        if (r.getInt('weekday') !== weekday) continue
+        if (r.getBool('active')) {
+          if (!cfg && r.getString('start_time')) cfg = r
+          continue
+        }
+        cfgBloqueio = r
+      }
       if (!cfg || !cfg.getBool('active')) {
         return e.json(400, { error: 'fora_do_expediente', message: 'Sem expediente neste dia' })
       }
-      const bStart = cfg.getString('block_start')
-      const bEnd = cfg.getString('block_end')
+      const bStart = cfgBloqueio ? cfgBloqueio.getString('block_start') : ''
+      const bEnd = cfgBloqueio ? cfgBloqueio.getString('block_end') : ''
       if (bStart && bEnd) {
         const hm = toMin(hora)
         if (hm >= toMin(bStart) && hm < toMin(bEnd)) {
           return e.json(400, {
             error: 'bloqueado',
-            message: cfg.getString('block_reason') || 'Horário bloqueado',
+            message: cfgBloqueio.getString('block_reason') || 'Horário bloqueado',
           })
         }
       }
@@ -583,15 +652,14 @@ routerAdd(
       const iniMin = toMin(hora)
       const fimMin = iniMin + duracao
 
-      // REVALIDAÇÃO imediata (excluindo o próprio agendamento)
+      // REVALIDAÇÃO imediata por PROFISSIONAL (excluindo o próprio agendamento)
       const filtroOcup =
-        'clinic = "' +
-        clinic +
-        '" && starts_with(date, "' +
+        'starts_with(date, "' +
         dateISO +
         '") && id != "' +
         apptId +
         '" && ' +
+        (profId ? 'professional = "' + profId + '" && ' : '') +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
       const ocup = $app.findRecordsByFilter('appointments', filtroOcup, 'start_time', 200, 0)
       for (let i = 0; i < ocup.length; i++) {

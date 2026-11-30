@@ -99,20 +99,20 @@ export async function getAgendaLivre(opts: {
   if (professionalId) filtro.push(`professional = "${professionalId}"`)
   let configs: ConnectScheduleConfigRecord[] = []
   try {
-    configs = (await pb.collection('connect_schedule_config').getFullList({
-      filter: filtro.join(' && '),
-      sort: 'weekday',
-    })) as unknown as ConnectScheduleConfigRecord[]
+    configs = (await pb
+      .collection('connect_schedule_config')
+      .getFullList<ConnectScheduleConfigRecord>(filtro.join(' && '), {
+        sort: 'weekday',
+      })) as unknown as ConnectScheduleConfigRecord[]
   } catch {
     configs = []
   }
 
   const appts =
     opts.appointments ||
-    (await getAppointments({
-      filter: `date >= "${fromIso} 00:00:00" && date <= "${somarDias(fromIso, dias - 1)} 23:59:59"`,
-      sort: 'date,start_time',
-    }))
+    (await getAppointments(
+      `date >= "${fromIso} 00:00:00" && date <= "${somarDias(fromIso, dias - 1)} 23:59:59"`,
+    ))
 
   const porDia: Record<string, AppointmentRecord[]> = {}
   for (const a of appts) {
@@ -264,6 +264,50 @@ export async function cancelar(params: {
   simulacao?: boolean
 }): Promise<AgendarResult> {
   return (await pb.send<AgendarResult>('/backend/v1/connect/agenda/cancelar', {
+    method: 'POST',
+    body: params,
+  })) as AgendarResult
+}
+
+/** Profissional padrão da agenda do Connect (Dra. Luciana Granja). */
+export const PROFISSIONAL_PADRAO_ID = 'qom9wb9ng97gkfm'
+
+/** Tipo de atendimento do Connect (coleção connect_appointment_types). */
+export interface ConnectAppointmentType {
+  id: string
+  label: string
+  duration_minutes?: number
+  auto_schedule?: boolean
+  requires_authorization?: boolean
+  evaluation_policy?: 'gratuita' | 'paga' | 'cortesia'
+  evaluation_value?: number
+  require_advance?: boolean
+  payment_terms?: string
+  procedure_discount?: number
+  sort?: number
+  active?: boolean
+  notes?: string
+}
+
+/** Lista os tipos de atendimento cadastrados no Connect. */
+export async function getTiposAtendimento(somenteAtivos = true): Promise<ConnectAppointmentType[]> {
+  const filtro = somenteAtivos ? 'active = true' : ''
+  return await pb
+    .collection('connect_appointment_types')
+    .getFullList<ConnectAppointmentType>(filtro, { sort: 'sort' })
+}
+
+/** Bloqueia horários (férias/exceção) criando um compromisso interno na agenda central. */
+export async function bloquear(params: {
+  date: string
+  all_day?: boolean
+  hora_inicio?: string
+  hora_fim?: string
+  reason?: string
+  origin?: string
+  simulacao?: boolean
+}): Promise<AgendarResult> {
+  return (await pb.send<AgendarResult>('/backend/v1/connect/agenda/bloquear', {
     method: 'POST',
     body: params,
   })) as AgendarResult
