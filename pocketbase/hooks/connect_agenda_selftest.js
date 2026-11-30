@@ -48,12 +48,17 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       }
     }
     log('=== INÍCIO dos 13 testes funcionais da Fase 2B (via $app — sem HTTP) ===')
+    log(
+      'base=' +
+        ($os.getenv('PB_INSTANCE_URL') || '(vazio)') +
+        ' | CONNECT_SELFTEST_RUN=' +
+        ($os.getenv('CONNECT_SELFTEST_RUN') || '(vazio)'),
+    )
     persistirAudit('INÍCIO exec=' + new Date().toISOString())
 
     // ---------- limpeza IDEMPOTENTE de resíduos de execuções anteriores ----------
     // Roda ANTES de qualquer teste: apaga tipo(s) de teste antigos, appointments
     // de teste antigos (com seus eventos) e audits antigos — no-op em banco limpo.
-    let inicioPersistido = false
     function limparResiduos() {
       // audits de runs anteriores (a linha INÍCIO deste run, gravada antes,
       // é preservada como evidência de partida)
