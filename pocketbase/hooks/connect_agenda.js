@@ -65,6 +65,14 @@ routerAdd(
       const d = new Date(iso + 'T12:00:00Z')
       return d.getUTCDay() // 0=dom … 6=sáb
     }
+    // appointments.date é tipo DATE → filtro por intervalo do dia local
+    // ("yyyy-mm-dd 00:00:00.000Z" a < dia seguinte). starts_with NÃO é sintaxe
+    // válida de filtro PocketBase.
+    function filtroDia(dateISO) {
+      const next = new Date(new Date(dateISO + 'T12:00:00Z').getTime() + 86400000)
+      const nextISO = next.toISOString().slice(0, 10)
+      return 'date >= "' + dateISO + ' 00:00:00.000Z" && date < "' + nextISO + ' 00:00:00.000Z"'
+    }
     function carregarCfg(cl, prof) {
       // professional é relation — filtra pelo id quando informado
       let filtro = "clinic = '" + cl + "'"
@@ -149,9 +157,8 @@ routerAdd(
     }
     function ocupantesDoDia(cl, dateISO, prof) {
       let filtro =
-        'starts_with(date, "' +
-        dateISO +
-        '") && ' +
+        filtroDia(dateISO) +
+        ' && ' +
         (prof ? 'professional = "' + prof + '" && ' : '') +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
       let rows = []
@@ -266,7 +273,7 @@ routerAdd(
       }
       let agendamentos = []
       try {
-        const filtro = 'starts_with(date, "' + dateISO + '")'
+        const filtro = filtroDia(dateISO)
         const rows = $app.findRecordsByFilter('appointments', filtro, 'start_time', 200, 0)
         for (let i = 0; i < rows.length; i++) {
           const r = rows[i]
@@ -448,9 +455,8 @@ routerAdd(
 
       // REVALIDAÇÃO IMEDIATA: conflito por PROFISSIONAL com duração integral
       const filtroOcup =
-        'starts_with(date, "' +
-        dateISO +
-        '") && professional = "' +
+        filtroDia(dateISO) +
+        ' && professional = "' +
         professionalId +
         '" && ' +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
@@ -647,9 +653,8 @@ routerAdd(
 
       // REVALIDAÇÃO imediata por PROFISSIONAL (excluindo o próprio agendamento)
       const filtroOcup =
-        'starts_with(date, "' +
-        dateISO +
-        '") && id != "' +
+        filtroDia(dateISO) +
+        ' && id != "' +
         apptId +
         '" && ' +
         (profId ? 'professional = "' + profId + '" && ' : '') +

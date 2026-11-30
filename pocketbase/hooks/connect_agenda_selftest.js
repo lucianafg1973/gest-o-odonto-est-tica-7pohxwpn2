@@ -175,6 +175,14 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       const d = new Date(iso + 'T12:00:00Z')
       return d.getUTCDay() // 0=dom … 6=sáb
     }
+    // appointments.date é tipo DATE → filtro por intervalo do dia local
+    // ("yyyy-mm-dd 00:00:00.000Z" a < dia seguinte). starts_with NÃO é sintaxe
+    // válida de filtro PocketBase.
+    function filtroDia(dateISO) {
+      const next = new Date(new Date(dateISO + 'T12:00:00Z').getTime() + 86400000)
+      const nextISO = next.toISOString().slice(0, 10)
+      return 'date >= "' + dateISO + ' 00:00:00.000Z" && date < "' + nextISO + ' 00:00:00.000Z"'
+    }
     function carregarCfg(cl, prof) {
       let filtro = "clinic = '" + cl + "'"
       if (prof) filtro += " && professional = '" + prof + "'"
@@ -248,9 +256,8 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
     }
     function ocupantesDoDia(cl, dateISO, prof) {
       let filtro =
-        'starts_with(date, "' +
-        dateISO +
-        '") && ' +
+        filtroDia(dateISO) +
+        ' && ' +
         (prof ? 'professional = "' + prof + '" && ' : '') +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
       let rows = []
@@ -387,9 +394,8 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
         const iniMin = toMin(hora)
         const fimMin = iniMin + duracao
         const filtroOcup =
-          'starts_with(date, "' +
-          dateISO +
-          '") && professional = "' +
+          filtroDia(dateISO) +
+          ' && professional = "' +
           professionalId +
           '" && ' +
           "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
@@ -539,9 +545,8 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
         const iniMin = toMin(hora)
         const fimMin = iniMin + duracao
         const filtroOcup =
-          'starts_with(date, "' +
-          dateISO +
-          '") && id != "' +
+          filtroDia(dateISO) +
+          ' && id != "' +
           apptId +
           '" && ' +
           (profId ? 'professional = "' + profId + '" && ' : '') +
@@ -710,7 +715,7 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       try {
         const rows = $app.findRecordsByFilter(
           'appointments',
-          'starts_with(date, "' + dateISO + '")',
+          filtroDia(dateISO),
           'start_time',
           200,
           0,
