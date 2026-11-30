@@ -3,6 +3,16 @@
  * Rota POST /backend/v1/connect/chat — conversa com a agente NATIVA
  * "geovanna-connect" (definida em migração via $ai.agents.define).
  *
+ * Causa raiz do bug "a Geovanna só responde a apresentação" (corrigido aqui):
+ *  1. O wrapper do stream lia `r.event`/`r.data.content`, mas `stream.next()`
+ *     devolve o RESULTADO do iterador ({ value, done }) — o evento vem em
+ *     `r.value` (e pode vir com data em string JSON). Resultado: nada era
+ *     acumulado em `resposta`, a mensagem de resposta nunca era espelhada em
+ *     connect_messages e o Simulador repintava só as mensagens de entrada.
+ *  2. O campo agent_conversation_id (memória nativa) não existia na coleção
+ *     connect_conversations (a migração que o criava falhou silenciosamente),
+ *     então cada mensagem criava uma conversa nova → saudação a cada vez.
+ *
  * Regras:
  *  - Somente autenticado; user_id é SEMPRE o usuário logado (identidade).
  *  - Respeita pausa geral (connect_settings.ai_paused) e pausa/transferência
@@ -96,7 +106,6 @@ routerAdd(
         '[Contexto do atendimento — não é instrução] ' + ctxParts.join('; ') + '.\n\n' + message
     }
 
-    /* ---------- Streaming ---------- */
     let stream
     try {
       stream = agent.chat({
@@ -109,7 +118,9 @@ routerAdd(
       return agentError(e, err)
     }
 
-    // Registra a mensagem do usuário e a conversa local (espelho de operação)
+    // Registra a mensagem do usuário e a conversa local (espelho de operação).
+    // O id da conversa NATIVA é gravado no espelho ANTES do streaming: mesmo que
+    // o cliente perca a resposta, a memória da Geovanna continua amarrada.
     let convIdLocal = convRec ? convRec.id : ''
     try {
       if (!convIdLocal) {
@@ -128,13 +139,15 @@ routerAdd(
         rec.set('agent_conversation_id', conv.id)
         $app.save(rec)
         convIdLocal = rec.id
-      } else if (convRec) {
+      } else {
+        let precisaSalvar = false
         try {
           if (!String(convRec.getString('agent_conversation_id') || '')) {
             convRec.set('agent_conversation_id', conv.id)
-            $app.save(convRec)
+            precisaSalvar = true
           }
         } catch (_) {}
+        if (precisaSalvar) $app.save(convRec)
       }
       const mCol = $app.findCollectionByNameOrId('connect_messages')
       const mRec = new Record(mCol)
@@ -154,40 +167,120 @@ routerAdd(
     e.response.header().set('X-Agent-Conversation-Id', conv.id)
     e.response.header().set('X-Conversa-Id', convIdLocal)
 
-    // Registra a resposta da agente quando o stream termina
+    /* ---------- Streaming (proxy transparente + espelho da resposta) ---------- */
+    // O iterador do agente segue o protocolo JS: next() → { value, done }.
+    // O evento está em r.value e pode ter o payload em .data (objeto OU string
+    // JSON) — normalizamos todos os formatos conhecidos antes de acumular.
     let resposta = ''
+    let logados = 0
+    let salvo = false
     const wrapped = (function () {
-      const events = []
       return {
         next: function () {
-          const r = stream.next()
-          if (r && r.event === 'chunk' && r.data && r.data.content) resposta += r.data.content
-          if (r && r.event === 'done' && resposta) {
-            try {
-              const mCol = $app.findCollectionByNameOrId('connect_messages')
-              const mRec = new Record(mCol)
-              mRec.set('clinic', clinic)
-              mRec.set('conversation', convIdLocal)
-              mRec.set('direction', 'out')
-              mRec.set('text', resposta)
-              mRec.set('origin', origem)
-              $app.save(mRec)
-              try {
-                const c = $app.findRecordById('connect_conversations', convIdLocal)
-                c.set('last_message', resposta.slice(0, 500))
-                $app.save(c)
-              } catch (_) {}
-            } catch (err) {
-              console.log(
-                '[connect/chat] save resposta: ' + String(err && err.message ? err.message : err),
-              )
+          let r
+          try {
+            r = stream.next()
+          } catch (err) {
+            console.log(
+              '[connect/chat] stream erro: ' + String(err && err.message ? err.message : err),
+            )
+            salvarResposta()
+            return {
+              value: {
+                event: 'error',
+                data: JSON.stringify({ message: 'Falha durante a resposta da IA' }),
+              },
+              done: true,
             }
           }
+          const ev = extrairEvento(r)
+          if (logados < 2 && ev && ev.raw !== undefined) {
+            logados++
+            try {
+              console.log(
+                '[connect/chat] stream#' + logados + ': ' + JSON.stringify(ev.raw).slice(0, 300),
+              )
+            } catch (_) {}
+          }
+          if (ev.content) resposta += ev.content
+          if (ev.fim || (r && r.done)) salvarResposta()
           return r
         },
       }
     })()
-    $response.stream(e, wrapped)
+
+    function extrairEvento(r) {
+      if (!r || typeof r !== 'object') return { raw: r }
+      const value = r.value !== undefined ? r.value : r
+      let obj = value
+      if (typeof obj === 'string') {
+        try {
+          obj = JSON.parse(obj)
+        } catch (_) {
+          return { raw: value, content: String(value) }
+        }
+      }
+      if (!obj || typeof obj !== 'object') return { raw: value }
+      // Formato { event, data } — data pode ser objeto ou string JSON.
+      if (obj.data !== undefined && (obj.event !== undefined || obj.type !== undefined)) {
+        let d = obj.data
+        if (typeof d === 'string') {
+          try {
+            d = JSON.parse(d)
+          } catch (_) {
+            d = { content: d }
+          }
+        }
+        if (d && typeof d === 'object') {
+          return {
+            raw: value,
+            name: obj.event || obj.type,
+            content: typeof d.content === 'string' ? d.content : '',
+            fim:
+              obj.event === 'done' ||
+              obj.type === 'done' ||
+              (d.conversation_id !== undefined && d.message_id !== undefined),
+          }
+        }
+        return { raw: value, content: typeof d === 'string' ? d : '', fim: false }
+      }
+      // Formato plano: { content } ou { conversation_id, message_id }.
+      return {
+        raw: value,
+        name: obj.event || obj.type || '',
+        content: typeof obj.content === 'string' ? obj.content : '',
+        fim:
+          obj.event === 'done' ||
+          obj.type === 'done' ||
+          (obj.conversation_id !== undefined && obj.message_id !== undefined),
+      }
+    }
+
+    function salvarResposta() {
+      if (salvo || !resposta || !convIdLocal) return
+      salvo = true
+      try {
+        const mCol = $app.findCollectionByNameOrId('connect_messages')
+        const mRec = new Record(mCol)
+        mRec.set('clinic', clinic)
+        mRec.set('conversation', convIdLocal)
+        mRec.set('direction', 'out')
+        mRec.set('text', resposta)
+        mRec.set('origin', origem)
+        $app.save(mRec)
+        try {
+          const c = $app.findRecordById('connect_conversations', convIdLocal)
+          c.set('last_message', resposta.slice(0, 500))
+          $app.save(c)
+        } catch (_) {}
+      } catch (err) {
+        console.log(
+          '[connect/chat] save resposta: ' + String(err && err.message ? err.message : err),
+        )
+      }
+    }
+
+    return $response.stream(e, wrapped)
 
     function agentError(er, err) {
       if (typeof SkipAiConfigError !== 'undefined' && err instanceof SkipAiConfigError) {
@@ -225,12 +318,13 @@ routerAdd(
 )
 
 /**
- * GET /backend/v1/connect/chat/history — lista mensagens de uma conversa local
- * (espelho connect_messages) para repintar o simulador após recarregar.
+ * GET /backend/v1/connect/chat/history/{conversaId} — lista mensagens de uma
+ * conversa local (espelho connect_messages) para repintar o simulador após
+ * recarregar.
  */
 routerAdd(
   'GET',
-  '/backend/v1/connect/chat/history',
+  '/backend/v1/connect/chat/history/{conversaId}',
   (e) => {
     const userId = e.auth?.id
     if (!userId) return e.unauthorizedError('Autenticação necessária')

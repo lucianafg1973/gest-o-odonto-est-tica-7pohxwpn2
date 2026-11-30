@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T01:59:25.368Z",
+  "generatedAt": "2026-11-30T02:36:45.758Z",
   "collections": [
     {
       "name": "users",
@@ -2564,6 +2564,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "agent_conversation_id",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": []
