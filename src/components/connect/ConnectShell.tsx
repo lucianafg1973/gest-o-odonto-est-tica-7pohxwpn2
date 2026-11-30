@@ -108,7 +108,7 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
             <p className="text-[10px] text-[#D8C4AA] tracking-wider uppercase mt-1">Connect AI</p>
           </div>
         </div>
-        <nav className="px-3 space-y-1 flex-1">
+        <nav className="px-3 space-y-1 flex-1 min-h-0 overflow-y-auto">
           {items.map((item) => (
             <Link
               key={item.path}
@@ -164,7 +164,7 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden text-[#49392F]"
+              className="md:hidden text-[#49392F] shrink-0"
               onClick={() => {
                 const ev = new CustomEvent('connect:toggle-nav')
                 window.dispatchEvent(ev)
@@ -180,7 +180,21 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
               <Bot className="w-3 h-3" /> Fase 1
             </span>
           </div>
-          <ConnectPauseBadge />
+          <div className="flex items-center gap-2 shrink-0">
+            <ConnectPauseBadge />
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="border-[#B3925B] text-[#49392F] bg-white/60 hover:bg-[#B3925B]/15 hover:text-[#49392F] focus-visible:ring-[#B3925B]"
+            >
+              <Link to="/" aria-label="Voltar ao LFG Clinic">
+                <ArrowLeft className="w-4 h-4 mr-1" aria-hidden="true" />
+                <span className="hidden sm:inline">Voltar ao LFG Clinic</span>
+                <span className="sm:hidden">LFG Clinic</span>
+              </Link>
+            </Button>
+          </div>
         </header>
         <main className="flex-1 p-4 md:p-8">{children}</main>
       </div>
