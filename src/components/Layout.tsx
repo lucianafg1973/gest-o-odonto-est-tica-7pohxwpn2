@@ -82,7 +82,7 @@ export function Layout() {
   }
 
   const renderNav = () => (
-    <div className="flex flex-col h-full py-6 px-4">
+    <div className="flex flex-col h-full py-6 px-4 min-h-0">
       <div className="shrink-0">
         <div className="flex items-center gap-3 px-3 mb-8">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#C66B4D] flex items-center justify-center shadow-md">
@@ -95,65 +95,66 @@ export function Layout() {
             </p>
           </div>
         </div>
-        <nav className="space-y-1 flex-1 min-h-0 overflow-y-auto pb-2">
-          {navItems.map((item) => {
+      </div>
+      {/* Lista de itens: rola dentro da própria sidebar (nav é filho direto do flex-col h-full) */}
+      <nav className="space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain pb-2">
+        {navItems.map((item) => {
+          const isActive =
+            location.pathname === item.path ||
+            (item.path !== '/' && location.pathname.startsWith(item.path))
+          const Icon = item.icon
+          const highlight = 'highlight' in item && item.highlight
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              onClick={() => setMobileOpen(false)}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all relative ${
+                isActive
+                  ? 'bg-[#C66B4D]/20 text-[#D4AF37] font-semibold'
+                  : highlight
+                    ? 'bg-white/10 text-[#EDE3D8] font-semibold hover:bg-white/15 hover:text-white ring-1 ring-[#D4AF37]/40'
+                    : 'text-[#EDE3D8]/80 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              {isActive && (
+                <div className="absolute left-0 top-2 bottom-2 w-1.5 bg-[#D4AF37] rounded-r-full" />
+              )}
+              {!isActive && highlight && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+              )}
+              <Icon className={`w-4 h-4 ${isActive ? 'text-[#D4AF37]' : 'text-[#EDE3D8]/70'}`} />
+              <span>{item.label}</span>
+            </Link>
+          )
+        })}
+        {/* LFG Connect AI — fixado no fim, sempre visível (não some com a rolagem do menu) */}
+        <div className="sticky bottom-0 -mx-1 mt-1 px-1 pt-2 pb-1 bg-gradient-to-t from-[#2D1B14] via-[#2D1B14] to-transparent">
+          {(() => {
+            const item = connectNavItem
             const isActive =
-              location.pathname === item.path ||
-              (item.path !== '/' && location.pathname.startsWith(item.path))
+              location.pathname === item.path || location.pathname.startsWith(item.path)
             const Icon = item.icon
-            const highlight = 'highlight' in item && item.highlight
             return (
               <Link
                 key={item.path}
                 to={item.path}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all relative ${
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all relative ring-1 ${
                   isActive
-                    ? 'bg-[#C66B4D]/20 text-[#D4AF37] font-semibold'
-                    : highlight
-                      ? 'bg-white/10 text-[#EDE3D8] font-semibold hover:bg-white/15 hover:text-white ring-1 ring-[#D4AF37]/40'
-                      : 'text-[#EDE3D8]/80 hover:bg-white/5 hover:text-white'
+                    ? 'bg-[#B3925B]/30 text-[#F5F0E7] ring-[#B3925B]/60'
+                    : 'bg-[#B3925B]/15 text-[#F5F0E7] ring-[#B3925B]/40 hover:bg-[#B3925B]/25'
                 }`}
               >
-                {isActive && (
-                  <div className="absolute left-0 top-2 bottom-2 w-1.5 bg-[#D4AF37] rounded-r-full" />
-                )}
-                {!isActive && highlight && (
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
-                )}
-                <Icon className={`w-4 h-4 ${isActive ? 'text-[#D4AF37]' : 'text-[#EDE3D8]/70'}`} />
-                <span>{item.label}</span>
+                <Icon className="w-4 h-4 text-[#D4AF37]" />
+                <span className="flex-1">{item.label}</span>
+                <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]/70" />
               </Link>
             )
-          })}
-          {/* LFG Connect AI — fixado no fim, sempre visível (não some com a rolagem do menu) */}
-          <div className="sticky bottom-0 -mx-1 mt-1 px-1 pt-2 pb-1 bg-gradient-to-t from-[#2D1B14] via-[#2D1B14] to-transparent">
-            {(() => {
-              const item = connectNavItem
-              const isActive =
-                location.pathname === item.path || location.pathname.startsWith(item.path)
-              const Icon = item.icon
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all relative ring-1 ${
-                    isActive
-                      ? 'bg-[#B3925B]/30 text-[#F5F0E7] ring-[#B3925B]/60'
-                      : 'bg-[#B3925B]/15 text-[#F5F0E7] ring-[#B3925B]/40 hover:bg-[#B3925B]/25'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 text-[#D4AF37]" />
-                  <span className="flex-1">{item.label}</span>
-                  <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]/70" />
-                </Link>
-              )
-            })()}
-          </div>
-        </nav>
-      </div>
-      <div className="pt-4 border-t border-white/10">
+          })()}
+        </div>
+      </nav>
+      <div className="pt-4 border-t border-white/10 shrink-0">
         <div className="flex items-center justify-between p-2 rounded-xl bg-white/5">
           <div className="flex items-center gap-3 overflow-hidden">
             <Avatar className="w-9 h-9 border border-[#D4AF37]/40">
