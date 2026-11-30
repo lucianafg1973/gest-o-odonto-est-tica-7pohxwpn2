@@ -43,7 +43,7 @@ export function Configuracoes() {
       setAssistantName(rec?.assistant_name || 'Geovanna')
       setGreeting(
         rec?.default_greeting ||
-          'Olá! Tudo bem? Sou a Geovanna, assistente da Dra. Luciana Granja. Como posso te ajudar?',
+          'Olá, sou a Geovanna, assistente da Dra. Luciana Granja e para que eu possa conduzir o seu atendimento de forma personalizada, por gentileza, me informe seu nome que já respondo a sua pergunta.',
       )
       setLogoUrl(rec?.logo_url || '')
     } catch (err: any) {
@@ -153,8 +153,9 @@ export function Configuracoes() {
               className="bg-[#F5F0E7] border-[#D8C4AA]"
             />
             <p className="text-[11px] text-[#49392F]/50">
-              Sugestão: "Olá! Tudo bem? Sou a Geovanna, assistente da Dra. Luciana Granja. Como
-              posso te ajudar?"
+              Sugestão: "Olá, sou a Geovanna, assistente da Dra. Luciana Granja e para que eu possa
+              conduzir o seu atendimento de forma personalizada, por gentileza, me informe seu nome
+              que já respondo a sua pergunta."
             </p>
           </div>
         </CardContent>
