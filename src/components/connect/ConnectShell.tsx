@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, createContext, useContext } from 'react'
-import { Navigate, useLocation, useNavigate, Link } from 'react-router-dom'
+import { Navigate, Outlet, useLocation, useNavigate, Link } from 'react-router-dom'
 import {
   Sparkles,
   Settings as SettingsIcon,

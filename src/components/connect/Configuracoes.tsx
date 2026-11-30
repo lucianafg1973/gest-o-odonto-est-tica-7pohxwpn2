@@ -13,6 +13,14 @@ import {
   type ConnectSettingsRecord,
 } from '@/services/connect'
 
+/** updateConnectSettings do serviço aceita (id, data) — helper local que
+ * resolve o registro singleton e aplica a mudança. */
+async function patchSettings(data: Partial<ConnectSettingsRecord>) {
+  const rec = await getConnectSettings()
+  if (!rec) throw new Error('Configurações do Connect não encontradas')
+  return updateConnectSettings(rec.id, data)
+}
+
 /* =====================================================================
  * CONFIGURAÇÕES do Connect — apresentação padrão editável, pausa geral
  * e logo_url editável (troca de logomarca sem código).
@@ -57,7 +65,7 @@ export function Configuracoes() {
     if (!s) return
     setSaving(true)
     try {
-      const rec = await updateConnectSettings({
+      const rec = await patchSettings({
         assistant_name: assistantName.trim() || 'Geovanna',
         default_greeting: greeting.trim(),
         logo_url: logoUrl.trim(),
@@ -106,7 +114,7 @@ export function Configuracoes() {
             checked={!!s?.ai_paused}
             onCheckedChange={async (v) => {
               try {
-                const rec = await updateConnectSettings({ ai_paused: v })
+                const rec = await patchSettings({ ai_paused: v })
                 setS(rec)
                 toast({ title: v ? 'IA em pausa geral' : 'IA retomada' })
               } catch (err: any) {

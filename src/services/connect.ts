@@ -278,10 +278,8 @@ export const getConversations = () =>
   })
 
 /** Pausa/retoma por conversa + transferência humana (tudo auditado no hook). */
-export const updateConversationControl = (
-  id: string,
-  data: Partial<ConnectConversationRecord>,
-) => pb.collection('connect_conversations').update<ConnectConversationRecord>(id, data)
+export const updateConversationControl = (id: string, data: Partial<ConnectConversationRecord>) =>
+  pb.collection('connect_conversations').update<ConnectConversationRecord>(id, data)
 
 /** Eventos de controle registrados na auditoria (connect_ai_audit). */
 export const createControlEvent = (data: {
