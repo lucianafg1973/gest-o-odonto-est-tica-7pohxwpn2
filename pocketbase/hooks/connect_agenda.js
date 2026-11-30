@@ -1,24 +1,34 @@
 /**
- * LFG CONNECT FASE 2 — Agenda do SISTEMA (coleção appointments).
+ * LFG CONNECT FASE 2A — Agenda do SISTEMA (coleção appointments — ÚNICA fonte
+ * oficial de agendamentos; sem Google Agenda, sem agenda paralela).
  *
- * ROTAS (todas autenticadas; clinic sempre do body, nunca do cliente):
- *  GET  /backend/v1/connect/agenda/livres            — opções por dia (até 3 por dia)
- *  POST /backend/v1/connect/agenda/agendar           — cria agendamento (origin=geovanna|manual)
- *  POST /backend/v1/connect/agenda/remarcar          — remarca (rescheduled_from + history)
- *  POST /backend/v1/connect/agenda/cancelar          — cancela (desmarcado_paciente|desmarcado_clinica)
- *  GET  /backend/v1/connect/agenda/dia               — agenda de um dia (ocupantes + livres)
+ * ROTAS (todas autenticadas; clinic sempre do body/query):
+ *  GET  /backend/v1/connect/agenda/livres   — opções por dia (até 3 por dia)
+ *  GET  /backend/v1/connect/agenda/dia      — agenda de um dia (ocupantes + regras)
+ *  POST /backend/v1/connect/agenda/agendar  — cria agendamento (origin=geovanna|manual)
+ *  POST /backend/v1/connect/agenda/remarcar — remarca (history + evento de status)
+ *  POST /backend/v1/connect/agenda/cancelar — cancela (desmarcado_paciente|desmarcado_clinica)
+ *  POST /backend/v1/connect/agenda/bloquear — férias/exceção (dia inteiro → config; parcial → compromisso)
  *
- * REGRAS DURAS:
- *  - SOMENTE os 9 status do enum da 0018: agendado, confirmado, chegou,
- *    em_atendimento, concluido, faltou, desmarcado_clinica, desmarcado_paciente, remarcou.
- *  - Reserva pendente = status agendado + pending_payment=true (política do tipo).
- *  - Mudanças de status vão para appointment_status_events (from/to/reason/actor_kind).
- *  - Telefone SEMPRE do expand de patient (appointments NÃO tem phone).
- *  - Bloqueios vivem em connect_schedule_config (block_start/block_end/block_reason) —
- *    NÃO existe connect_schedule_blocks.
- *  - NUNCA cria paciente. Vínculo só via source_lead (relation opcional).
- *  - Proteção de duplo agendamento: contato com compromisso ATIVO no mesmo dia → recusa.
- *  - Revalida disponibilidade imediatamente antes de confirmar (agendar/remarcar).
+ * ESTRUTURA REAL DO BANCO (migrações 0018 + 20251117100024):
+ *  - appointments: date (DATA), start_time/end_time (HH:MM), status com os 9 valores
+ *    da 0018, entry_kind ('consulta'|'compromisso'), entry_title, is_all_day,
+ *    origin (manual|geovanna), pending_payment (bool), connect_type (relation),
+ *    source_lead (relation → leads), rescheduled_from (relation → appointments —
+ *    NÃO gravar data nela), reschedule_history (json), professional (relation).
+ *    SEM clinic, SEM active, SEM blocked, SEM title, SEM patient_phone, SEM unit.
+ *  - connect_schedule_config: block_start/block_end são DATE (não HH:MM!).
+ *    Bloqueio de dia inteiro = block_start == block_end; intervalo bs <= data <= be
+ *    bloqueia o dia. active=true = expediente; ativa=false = linha de exceção.
+ *  - connect_appointment_types: label (FILTRAR por label, não code), duration_minutes,
+ *    auto_schedule, requires_authorization, require_advance (política de reserva),
+ *    evaluation_policy, active.
+ *  - appointment_status_events: from_status/to_status/reason/actor_kind com enum
+ *    clinica|paciente|sistema (a IA do Connect usa 'sistema'; equipe usa 'clinica').
+ *  - Telefone SEMPRE do expand de patient. NUNCA cria paciente (vínculo só via
+ *    source_lead). Conflito validado por PROFISSIONAL com duração integral.
+ *
+ * body.simulacao = true → nada é gravado (Simulador devolve só a validação).
  *
  * IMPORTANTE (Goja): TODAS as funções auxiliares vivem DENTRO de cada callback —
  * declarações top-level entre callbacks não são visíveis dentro deles.
@@ -53,10 +63,10 @@ routerAdd(
     }
     function weekdayInTZ(iso) {
       const d = new Date(iso + 'T12:00:00Z')
-      return d.getUTCDay() // 0=dom, 2=ter, 4=qui, 5=sex
+      return d.getUTCDay() // 0=dom … 6=sáb
     }
     function carregarCfg(cl, prof) {
-      // professional agora é relation — filtra pelo id quando informado
+      // professional é relation — filtra pelo id quando informado
       let filtro = "clinic = '" + cl + "'"
       if (prof) filtro += " && professional = '" + prof + "'"
       const rows = $app.findRecordsByFilter('connect_schedule_config', filtro, 'weekday', 50, 0)
@@ -69,31 +79,33 @@ routerAdd(
           end: rows[i].getString('end_time'),
           lunch_start: rows[i].getString('lunch_start'),
           lunch_end: rows[i].getString('lunch_end'),
-          block_start: rows[i].getString('block_start'),
-          block_end: rows[i].getString('block_end'),
+          // DATE → 'yyyy-mm-dd 00:00:00.000Z'; normaliza para yyyy-mm-dd
+          block_start: String(rows[i].getString('block_start') || '').slice(0, 10),
+          block_end: String(rows[i].getString('block_end') || '').slice(0, 10),
           block_reason: rows[i].getString('block_reason'),
-          professional: rows[i].getString('professional'),
         })
       }
       return cfg
     }
-    // Bloqueio de dia inteiro: block_start == block_end (datas iguais) — nesse caso
-    // a janela do dia é zerada. Bloqueio parcial: block_start/block_end com HH:MM.
-    function diaInteiroBloqueado(cfgDia) {
-      return cfgDia.block_start && cfgDia.block_end && cfgDia.block_start === cfgDia.block_end
-    }
+    /**
+     * Janelas de expediente de um dia. Bloqueio: block_start/block_end são DATAS —
+     * o dia está bloqueado quando bs <= dateISO <= be (bs == be = dia inteiro).
+     * Retorna { janelas, diaBloqueado }.
+     */
     function janelasDoDia(cfgList, weekday, dateISO) {
       const janelas = []
+      let diaBloqueado = false
       for (let i = 0; i < cfgList.length; i++) {
         const c = cfgList[i]
+        if (c.block_start && c.block_end && dateISO >= c.block_start && dateISO <= c.block_end) {
+          diaBloqueado = true
+          continue
+        }
         if (c.weekday !== weekday || !c.active) continue
-        // Exceção/bloco de dia inteiro (block_start==block_end com data) ou férias:
-        // block_start/block_end guardam HH:MM; quando block_reason contém "dia" e
-        // block_start vazio, o dia está bloqueado inteiro.
         if (!c.start || !c.end) continue
         janelas.push(c)
       }
-      return janelas
+      return { janelas: janelas, diaBloqueado: diaBloqueado }
     }
     function minutosLivres(janelas, ocupadosMin, duracao, slotStep) {
       // ocupadosMin: array [{start,end}] em minutos
@@ -108,19 +120,12 @@ routerAdd(
         const intervalos = []
         const lStart = c.lunch_start ? toMin(c.lunch_start) : -1
         const lEnd = c.lunch_end ? toMin(c.lunch_end) : -1
-        const bStart = c.block_start ? toMin(c.block_start) : -1
-        const bEnd = c.block_end ? toMin(c.block_end) : -1
         let cursor = jStart
         function corta(a, b) {
           if (a >= b) return
           if (lStart >= 0 && b > lStart && a < lEnd) {
             corta(a, lStart)
             corta(lEnd, b)
-            return
-          }
-          if (bStart >= 0 && b > bStart && a < bEnd) {
-            corta(a, bStart)
-            corta(bEnd, b)
             return
           }
           intervalos.push({ start: a, end: b })
@@ -142,12 +147,12 @@ routerAdd(
       }
       return livres
     }
-    function ocupantesDoDia(cl, dateISO) {
-      const filtro =
+    function ocupantesDoDia(cl, dateISO, prof) {
+      let filtro =
         'starts_with(date, "' +
         dateISO +
         '") && ' +
-        (profId ? 'professional = "' + profId + '" && ' : '') +
+        (prof ? 'professional = "' + prof + '" && ' : '') +
         "status != 'desmarcado_clinica' && status != 'desmarcado_paciente'"
       let rows = []
       try {
@@ -168,7 +173,7 @@ routerAdd(
     // ---- execução ----
     try {
       const cfgList = carregarCfg(clinic, profId)
-      // tipo (duração + política)
+      // tipo (duração + política) — FILTRO POR LABEL (campo real)
       let tipo = null
       try {
         tipo = $app.findFirstRecordByFilter(
@@ -185,11 +190,10 @@ routerAdd(
         const d = new Date(new Date(hoje + 'T12:00:00Z').getTime() + i * 86400000)
         const dateISO = isoDateInTZ(d)
         const weekday = weekdayInTZ(dateISO)
-        const janelas = janelasDoDia(cfgList, weekday, dateISO)
-        if (!janelas.length) continue
-        if (diaInteiroBloqueado(janelas[0])) continue
-        const ocupados = ocupantesDoDia(clinic, dateISO)
-        const livres = minutosLivres(janelas, ocupados, duracao, slotStep)
+        const dia = janelasDoDia(cfgList, weekday, dateISO)
+        if (dia.diaBloqueado || !dia.janelas.length) continue
+        const ocupados = ocupantesDoDia(clinic, dateISO, profId)
+        const livres = minutosLivres(dia.janelas, ocupados, duracao, slotStep)
         if (!livres.length) continue
         porDia.push({ date: dateISO, weekday: weekday, livres: livres.slice(0, 3) })
       }
@@ -227,32 +231,31 @@ routerAdd(
     }
     try {
       const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
-      // regras do dia (expediente + bloqueios) — relation professional
-      const regras = $app
-        .findRecordsByFilter(
-          'connect_schedule_config',
-          "clinic = '" + clinic + "'" + (profId ? " && professional = '" + profId + "'" : ''),
-          'weekday',
-          50,
-          0,
-        )
-        .filter(function (r) {
-          return r.getInt('weekday') === weekday
-        })
+      // regras do dia (expediente + bloqueios DATE) — relation professional
+      const regras = $app.findRecordsByFilter(
+        'connect_schedule_config',
+        "clinic = '" + clinic + "'" + (profId ? " && professional = '" + profId + "'" : ''),
+        'weekday',
+        50,
+        0,
+      )
       let janela = null
       let bloqueio = null
       for (let i = 0; i < regras.length; i++) {
         const r = regras[i]
-        const bStart = r.getString('block_start')
-        const bEnd = r.getString('block_end')
-        if (bStart && bEnd && bStart === bEnd) {
+        // bloqueio por intervalo de datas (block_start == block_end = dia inteiro)
+        const bs = String(r.getString('block_start') || '').slice(0, 10)
+        const be = String(r.getString('block_end') || '').slice(0, 10)
+        if (bs && be && dateISO >= bs && dateISO <= be) {
           bloqueio = { all_day: true, reason: r.getString('block_reason') || 'Bloqueado' }
           continue
         }
-        if (bStart && bEnd) {
-          bloqueio = { start: bStart, end: bEnd, reason: r.getString('block_reason') || 'Bloqueio' }
-        }
-        if (!janela && r.getBool('active') && r.getString('start_time')) {
+        if (
+          !janela &&
+          r.getBool('active') &&
+          r.getInt('weekday') === weekday &&
+          r.getString('start_time')
+        ) {
           janela = {
             start: r.getString('start_time'),
             end: r.getString('end_time'),
@@ -263,7 +266,6 @@ routerAdd(
       }
       let agendamentos = []
       try {
-        // origin/pending_payment/connect_type existem (migração 22); expand resolve patient e connect_type
         const filtro = 'starts_with(date, "' + dateISO + '")'
         const rows = $app.findRecordsByFilter('appointments', filtro, 'start_time', 200, 0)
         for (let i = 0; i < rows.length; i++) {
@@ -271,17 +273,21 @@ routerAdd(
           let patientName = ''
           let patientPhone = ''
           let typeName = ''
+          // expand no JSVM: r.expand('rel').rel
           try {
-            const exp = r.expand('patient')
-            const p = exp.patient
+            const p = r.expand('patient').patient
             if (p) {
               patientName = p.getString('name')
               patientPhone = p.getString('phone')
             }
           } catch (_) {}
           try {
-            const exp2 = r.expand('connect_type')
-            if (exp2.connect_type) typeName = exp2.connect_type.getString('label')
+            const t = r.expand('connect_type').connect_type
+            if (t) typeName = t.getString('label')
+          } catch (_) {}
+          let pending = false
+          try {
+            pending = r.getBool('pending_payment')
           } catch (_) {}
           agendamentos.push({
             id: r.id,
@@ -293,7 +299,7 @@ routerAdd(
             entry_kind: r.getString('entry_kind'),
             entry_title: r.getString('entry_title'),
             origin: r.getString('origin') || 'manual',
-            pending_payment: r.getBool('pending_payment'),
+            pending_payment: pending,
             type: typeName,
             professional: r.getString('professional'),
           })
@@ -332,13 +338,10 @@ routerAdd(
       const m = min % 60
       return (h < 10 ? '0' + h : '' + h) + ':' + (m < 10 ? '0' + m : '' + m)
     }
-    function isoDateInTZ(date) {
-      const d = new Date(date.getTime() - 3 * 3600 * 1000)
-      return d.toISOString().slice(0, 10)
-    }
     function conflita(a, b) {
       return a.start < b.end && b.start < a.end
     }
+    // actor_kind do enum real: clinica | paciente | sistema
     function registrarEventoStatus(appointmentId, from, to, reason, actorKind) {
       try {
         const col = $app.findCollectionByNameOrId('appointment_status_events')
@@ -372,8 +375,20 @@ routerAdd(
       return e.badRequestError('Paciente é obrigatório')
     }
 
+    // Simulação (Simulador Connect): valida sem gravar
+    if (body.simulacao === true || String(body.simulacao || '') === 'true') {
+      return e.json(200, {
+        ok: true,
+        simulacao: true,
+        date: dateISO,
+        start: hora,
+        status: 'agendado',
+        origin: origem,
+      })
+    }
+
     try {
-      // tipo
+      // tipo — FILTRO POR LABEL (campo real; require_advance é a política de reserva)
       let tipo = null
       try {
         tipo = $app.findFirstRecordByFilter(
@@ -392,7 +407,7 @@ routerAdd(
         })
       }
 
-      // config do dia (expediente + bloqueios) — agenda multi-profissional
+      // config do dia: expediide (active) por weekday + bloqueios por intervalo de datas
       const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
       const regras = $app.findRecordsByFilter(
         'connect_schedule_config',
@@ -402,56 +417,36 @@ routerAdd(
         0,
       )
       let cfg = null
-      let cfgBloqueio = null
+      let bloqueioReason = ''
       for (let i = 0; i < regras.length; i++) {
         const r = regras[i]
-        if (r.getInt('weekday') !== weekday) continue
-        if (r.getBool('active')) {
-          if (!cfg && r.getString('start_time')) cfg = r
-          continue // expediente não bloqueia
+        const bs = String(r.getString('block_start') || '').slice(0, 10)
+        const be = String(r.getString('block_end') || '').slice(0, 10)
+        if (bs && be && dateISO >= bs && dateISO <= be) {
+          bloqueioReason = r.getString('block_reason') || 'Dia bloqueado'
+          continue
         }
-        // regra inativa = exceção/bloqueio
-        const bStart = r.getString('block_start')
-        const bEnd = r.getString('block_end')
-        if (bStart && bEnd) cfgBloqueio = r
+        if (
+          !cfg &&
+          r.getBool('active') &&
+          r.getInt('weekday') === weekday &&
+          r.getString('start_time')
+        ) {
+          cfg = r
+        }
       }
-      if (
-        cfgBloqueio &&
-        (!cfgBloqueio.getString('block_start') || !cfgBloqueio.getString('block_end'))
-      ) {
-        // exceção com datas: bloqueia o dia inteiro
-        return e.json(400, {
-          error: 'bloqueado',
-          message: cfgBloqueio.getString('block_reason') || 'Dia bloqueado',
-        })
+      if (bloqueioReason) {
+        return e.json(400, { error: 'bloqueado', message: bloqueioReason })
       }
       if (!cfg) {
         return e.json(400, { error: 'fora_do_expediente', message: 'Sem expediente neste dia' })
-      }
-      const bStart = cfgBloqueio ? cfgBloqueio.getString('block_start') : ''
-      const bEnd = cfgBloqueio ? cfgBloqueio.getString('block_end') : ''
-      if (bStart && bEnd && bStart === bEnd) {
-        return e.json(400, {
-          error: 'bloqueado',
-          message: cfgBloqueio.getString('block_reason') || 'Dia bloqueado',
-        })
-      }
-      if (bStart && bEnd) {
-        const hm = toMin(hora)
-        if (hm >= toMin(bStart) && hm < toMin(bEnd)) {
-          return e.json(400, {
-            error: 'bloqueado',
-            message: cfgBloqueio.getString('block_reason') || 'Horário bloqueado',
-          })
-        }
       }
 
       // duração → end
       const iniMin = toMin(hora)
       const fimMin = iniMin + duracao
 
-      // REVALIDAÇÃO IMEDIATA: conflito por PROFISSIONAL com duração integral —
-      // a agenda é multi-profissional; não olha compromissos de outros.
+      // REVALIDAÇÃO IMEDIATA: conflito por PROFISSIONAL com duração integral
       const filtroOcup =
         'starts_with(date, "' +
         dateISO +
@@ -502,8 +497,8 @@ routerAdd(
         }
       }
 
-      // política do tipo → reserva pendente? (campo do tipo, migração 20)
-      const pending = tipo ? tipo.getBool('pending_payment') : false
+      // política do tipo → reserva pendente (require_advance é o campo REAL do tipo)
+      const pending = tipo ? tipo.getBool('require_advance') : false
 
       const col = $app.findCollectionByNameOrId('appointments')
       const rec = new Record(col)
@@ -525,7 +520,7 @@ routerAdd(
         '',
         'agendado',
         'Criado pela Geovanna/agenda Connect',
-        origem === 'geovanna' ? 'ia' : 'equipe',
+        origem === 'geovanna' ? 'sistema' : 'clinica',
       )
 
       return e.json(200, {
@@ -588,7 +583,12 @@ routerAdd(
     const dateISO = String(body.date || '')
     const hora = String(body.hora || '')
     const clinic = String(body.clinic || 'lfg')
+    const origem = String(body.origin || 'geovanna')
     if (!apptId) return e.badRequestError('appointment é obrigatório')
+
+    if (body.simulacao === true || String(body.simulacao || '') === 'true') {
+      return e.json(200, { ok: true, simulacao: true, id: apptId, date: dateISO, start: hora })
+    }
 
     try {
       const rec = $app.findRecordById('appointments', apptId)
@@ -602,17 +602,10 @@ routerAdd(
       let duracao = toMin(rec.getString('end_time')) - toMin(rec.getString('start_time'))
       if (duracao <= 0) duracao = 60
       // duração do tipo de atendimento (relation connect_type)
-      let typeId = ''
       try {
-        const expT = rec.expand('connect_type')
-        if (expT.connect_type) typeId = expT.connect_type.id
+        const t = rec.expand('connect_type').connect_type
+        if (t) duracao = t.getInt('duration_minutes') || duracao
       } catch (_) {}
-      if (typeId) {
-        try {
-          const tipo = $app.findRecordById('connect_appointment_types', typeId)
-          if (tipo) duracao = tipo.getInt('duration_minutes') || duracao
-        } catch (_) {}
-      }
 
       const profId = rec.getString('professional')
       const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
@@ -624,29 +617,29 @@ routerAdd(
         0,
       )
       let cfg = null
-      let cfgBloqueio = null
+      let bloqueioReason = ''
       for (let i = 0; i < regras.length; i++) {
         const r = regras[i]
-        if (r.getInt('weekday') !== weekday) continue
-        if (r.getBool('active')) {
-          if (!cfg && r.getString('start_time')) cfg = r
+        const bs = String(r.getString('block_start') || '').slice(0, 10)
+        const be = String(r.getString('block_end') || '').slice(0, 10)
+        if (bs && be && dateISO >= bs && dateISO <= be) {
+          bloqueioReason = r.getString('block_reason') || 'Dia bloqueado'
           continue
         }
-        cfgBloqueio = r
-      }
-      if (!cfg || !cfg.getBool('active')) {
-        return e.json(400, { error: 'fora_do_expediente', message: 'Sem expediente neste dia' })
-      }
-      const bStart = cfgBloqueio ? cfgBloqueio.getString('block_start') : ''
-      const bEnd = cfgBloqueio ? cfgBloqueio.getString('block_end') : ''
-      if (bStart && bEnd) {
-        const hm = toMin(hora)
-        if (hm >= toMin(bStart) && hm < toMin(bEnd)) {
-          return e.json(400, {
-            error: 'bloqueado',
-            message: cfgBloqueio.getString('block_reason') || 'Horário bloqueado',
-          })
+        if (
+          !cfg &&
+          r.getBool('active') &&
+          r.getInt('weekday') === weekday &&
+          r.getString('start_time')
+        ) {
+          cfg = r
         }
+      }
+      if (bloqueioReason) {
+        return e.json(400, { error: 'bloqueado', message: bloqueioReason })
+      }
+      if (!cfg) {
+        return e.json(400, { error: 'fora_do_expediente', message: 'Sem expediente neste dia' })
       }
 
       const iniMin = toMin(hora)
@@ -686,7 +679,7 @@ routerAdd(
         return e.json(400, { error: 'horario_almoco', message: 'Horário conflita com o almoço' })
       }
 
-      // histórico
+      // histórico (rescheduled_from é RELATION → appointments; a data vai no json)
       const history = []
       try {
         const raw = rec.getString('reschedule_history')
@@ -705,21 +698,26 @@ routerAdd(
       })
 
       const fromStatus = statusAtual
-      rec.set('rescheduled_from', rec.getString('date'))
       rec.set('reschedule_history', JSON.stringify(history))
       rec.set('date', dateISO)
       rec.set('start_time', toHHMM(iniMin))
       rec.set('end_time', toHHMM(fimMin))
-      rec.set('status', 'remarcou')
+      // o mesmo registro continua na agenda, agora no novo horário: volta a AGENDADO
+      rec.set('status', 'agendado')
       rec.set('status_changed_by', 'connect')
       rec.set('status_changed_at', new Date().toISOString())
       $app.save(rec)
       registrarEventoStatus(
         rec.id,
         fromStatus,
-        'remarcou',
-        String(body.reason || 'Remarcado pela Geovanna/agenda Connect'),
-        'ia',
+        'agendado',
+        String(body.reason || 'Remarcado pela Geovanna/agenda Connect') +
+          ' (de ' +
+          history[history.length - 1].from_date +
+          ' ' +
+          history[history.length - 1].from_start +
+          ')',
+        origem === 'geovanna' ? 'sistema' : 'clinica',
       )
 
       return e.json(200, {
@@ -727,7 +725,7 @@ routerAdd(
         date: dateISO,
         start: rec.getString('start_time'),
         end: rec.getString('end_time'),
-        status: 'remarcou',
+        status: 'agendado',
       })
     } catch (err) {
       console.log(
@@ -768,6 +766,11 @@ routerAdd(
     if (!apptId) return e.badRequestError('appointment é obrigatório')
     const origem = String(body.origin || 'geovanna')
     const motivo = String(body.reason || '')
+
+    if (body.simulacao === true || String(body.simulacao || '') === 'true') {
+      return e.json(200, { ok: true, simulacao: true, id: apptId, status: 'desmarcado_paciente' })
+    }
+
     try {
       const rec = $app.findRecordById('appointments', apptId)
       const fromStatus = rec.getString('status')
@@ -780,17 +783,113 @@ routerAdd(
       rec.set('canceled_reason', motivo || 'Cancelado via Connect')
       rec.set('status_changed_by', 'connect')
       rec.set('status_changed_at', new Date().toISOString())
-      rec.set('pending_payment', false)
       $app.save(rec)
       registrarEventoStatus(
         rec.id,
         fromStatus,
         toStatus,
         rec.getString('canceled_reason'),
-        origem === 'geovanna' ? 'ia' : 'equipe',
+        origem === 'geovanna' ? 'sistema' : 'clinica',
       )
       return e.json(200, { id: rec.id, status: toStatus })
     } catch (err) {
+      return e.json(500, { error: String(err && err.message ? err.message : err) })
+    }
+  },
+  $apis.requireAuth(),
+)
+
+routerAdd(
+  'POST',
+  '/backend/v1/connect/agenda/bloquear',
+  (e) => {
+    const userId = e.auth?.id
+    if (!userId) return e.unauthorizedError('Autenticação necessária')
+    const body = e.requestInfo().body || {}
+
+    const dateISO = String(body.date || '')
+    const allDay = body.all_day === true || String(body.all_day || '') === 'true'
+    const horaInicio = String(body.hora_inicio || '')
+    const horaFim = String(body.hora_fim || '')
+    const reason = String(body.reason || 'Bloqueio')
+    const origem = String(body.origin || 'manual')
+    const professionalId = String(body.professional || 'qom9wb9ng97gkfm')
+    const clinic = String(body.clinic || 'lfg')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) {
+      return e.badRequestError('Data (yyyy-mm-dd) é obrigatória')
+    }
+    if (!allDay && (!/^\d{2}:\d{2}$/.test(horaInicio) || !/^\d{2}:\d{2}$/.test(horaFim))) {
+      return e.badRequestError('Bloqueio parcial exige hora_inicio e hora_fim (HH:MM)')
+    }
+
+    if (body.simulacao === true || String(body.simulacao || '') === 'true') {
+      return e.json(200, {
+        ok: true,
+        simulacao: true,
+        date: dateISO,
+        all_day: allDay,
+        start: horaInicio,
+        end: horaFim,
+        reason: reason,
+      })
+    }
+
+    try {
+      if (allDay) {
+        // Dia inteiro: linha de EXCEÇÃO em connect_schedule_config (active=false;
+        // block_start == block_end == data). Bloqueios vivem aqui — NÃO existe
+        // coleção connect_schedule_blocks.
+        const existentes = $app.findRecordsByFilter(
+          'connect_schedule_config',
+          "clinic = '" + clinic + "'",
+          'created',
+          1,
+          0,
+        )
+        const unidade = existentes.length ? existentes[0].getString('unit') : 'Tutti Belli'
+        const tz = existentes.length ? existentes[0].getString('timezone') : 'America/Sao_Paulo'
+        const weekday = new Date(dateISO + 'T12:00:00Z').getUTCDay()
+        const col = $app.findCollectionByNameOrId('connect_schedule_config')
+        const rec = new Record(col)
+        rec.set('clinic', clinic)
+        rec.set('unit', unidade)
+        rec.set('professional', professionalId)
+        rec.set('weekday', weekday)
+        rec.set('active', false)
+        rec.set('block_start', dateISO)
+        rec.set('block_end', dateISO)
+        rec.set('block_reason', reason)
+        rec.set('timezone', tz)
+        $app.save(rec)
+        return e.json(200, { id: rec.id, date: dateISO, all_day: true, reason: reason })
+      }
+
+      // Parcial: compromisso interno (entry_kind='compromisso') na agenda central —
+      // ocupa o horário do profissional como qualquer outro compromisso.
+      const col = $app.findCollectionByNameOrId('appointments')
+      const rec = new Record(col)
+      rec.set('date', dateISO)
+      rec.set('start_time', horaInicio)
+      rec.set('end_time', horaFim)
+      rec.set('status', 'agendado')
+      rec.set('entry_kind', 'compromisso')
+      rec.set('entry_title', reason)
+      rec.set('origin', origem)
+      rec.set('professional', professionalId)
+      rec.set('pending_payment', false)
+      $app.save(rec)
+      return e.json(200, {
+        id: rec.id,
+        date: dateISO,
+        all_day: false,
+        start: horaInicio,
+        end: horaFim,
+        reason: reason,
+      })
+    } catch (err) {
+      console.log(
+        '[connect/agenda] bloquear erro: ' + String(err && err.message ? err.message : err),
+      )
       return e.json(500, { error: String(err && err.message ? err.message : err) })
     }
   },

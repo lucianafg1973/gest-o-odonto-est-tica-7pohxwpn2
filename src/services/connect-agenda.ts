@@ -85,8 +85,10 @@ export function isCompromissoOcupante(a: AppointmentRecord): boolean {
 
 /**
  * Calcula os dias com janelas/livres — mesma lógica do hook connect_agenda.js,
- * no cliente, para pintar a grade. Bloqueio de dia inteiro (block_start
- * vazio ou == block_end com block_reason) fecha o dia.
+ * no cliente, para pintar a grade. Semântica real dos bloqueios
+ * (block_start/block_end são DATE):
+ * dia bloqueado quando bs <= data <= be; bs == be = dia inteiro. Linhas de
+ * expediente têm active=true; linhas de exceção (bloqueio) têm active=false.
  */
 export async function getAgendaLivre(opts: {
   fromIso: string
@@ -129,14 +131,16 @@ export async function getAgendaLivre(opts: {
     let janelas: SlotLivre[] = []
     let bloqueadoDiaInteiro = false
     for (const c of configs) {
-      if (Number(c.weekday) !== wd) continue
-      // Bloqueio de dia inteiro: block_start==block_end com data, ou reason sem hora
-      const bs = String(c.block_start || '')
-      const be = String(c.block_end || '')
-      if (bs && be && bs === be) {
+      // bloqueio por INTERVALO DE DATAS (block_start/block_end são DATE):
+      // bs <= data <= be; bs == be = dia inteiro
+      const bs = String(c.block_start || '').slice(0, 10)
+      const be = String(c.block_end || '').slice(0, 10)
+      if (bs && be && iso >= bs && iso <= be) {
         bloqueadoDiaInteiro = true
         continue
       }
+      if (Number(c.weekday) !== wd) continue
+      if (c.active === false) continue // linha de exceção, não expediente
       if (!c.start_time || !c.end_time) continue
       const ini = toMin(c.start_time)
       const fim = toMin(c.end_time)
@@ -148,21 +152,6 @@ export async function getAgendaLivre(opts: {
           { start: toHHMM(ini), end: toHHMM(Math.max(ini, li)) },
           { start: toHHMM(Math.min(fim, lf)), end: toHHMM(fim) },
         ].filter((p) => toMin(p.start) < toMin(p.end))
-      }
-      // Bloqueio parcial (block_start/block_end com HH:MM): corta as janelas
-      if (bs && be && bs !== be && !bs.includes('-') && be.includes(':')) {
-        const bi = toMin(bs)
-        const bf = toMin(be)
-        const novas: SlotLivre[] = []
-        for (const w of partes) {
-          if (bf <= toMin(w.start) || bi >= toMin(w.end)) {
-            novas.push(w)
-            continue
-          }
-          if (bi > toMin(w.start)) novas.push({ start: w.start, end: toHHMM(bi) })
-          if (bf < toMin(w.end)) novas.push({ start: toHHMM(bf), end: w.end })
-        }
-        partes = novas
       }
       janelas.push(...partes)
     }

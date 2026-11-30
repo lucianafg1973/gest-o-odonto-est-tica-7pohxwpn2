@@ -232,6 +232,7 @@ export interface ConnectScheduleConfigRecord {
   clinic: string
   unit: string
   professional?: string
+  active?: boolean
   weekday: number
   start_time?: string
   end_time?: string
