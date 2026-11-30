@@ -21,6 +21,39 @@ cronAdd('connect-agenda-selftest', '*/5 * * * *', () => {
   }
   log('=== INÍCIO dos 13 testes funcionais da Fase 2B ===')
 
+  // ---------- tipo de TESTE com require_advance=true (reserva pendente) ----------
+  // Nenhum tipo real tem require_advance=true; criamos um tipo ISOLADO só para
+  // exercitar o caminho pending_payment=true, removido na limpeza.
+  let tipoTesteId = ''
+  try {
+    const colTipos = $app.findCollectionByNameOrId('connect_appointment_types')
+    const tipoTeste = new Record(colTipos)
+    tipoTeste.set('clinic', 'lfg')
+    tipoTeste.set('label', 'TESTE FASE 2B — Tipo pendente (auto-removido)')
+    tipoTeste.set('duration_minutes', 60)
+    tipoTeste.set('auto_schedule', true)
+    tipoTeste.set('require_advance', true)
+    tipoTeste.set('active', true)
+    tipoTeste.set('sort', 99)
+    tipoTeste.set('notes', 'Tipo de teste do self-test 2B — remover na limpeza')
+    $app.save(tipoTeste)
+    tipoTesteId = tipoTeste.id
+    log('tipo de teste require_advance criado: ' + tipoTesteId)
+  } catch (err) {
+    log(
+      'AVISO: tipo require_advance não criado — caminho pending_payment sem cobertura: ' +
+        String(err && err.message ? err.message : err),
+    )
+  }
+  function delTipoTeste() {
+    if (!tipoTesteId) return
+    try {
+      const rec = $app.findRecordById('connect_appointment_types', tipoTesteId)
+      $app.delete(rec)
+      log('limpeza: tipo de teste ' + tipoTesteId + ' removido')
+    } catch (_) {}
+  }
+
   // ---------- helpers ----------
   function findUser() {
     const rows = $app.findRecordsByFilter('users', 'id != ""', '-created', 1, 0)
@@ -274,7 +307,10 @@ cronAdd('connect-agenda-selftest', '*/5 * * * *', () => {
         JSON.stringify(ag6.body),
     )
 
-    // ---------- TESTE 7: duas tentativas do mesmo horário — só uma efetiva ----------
+    // ---------- TESTE 7: dua tentativas do mesmo horário — só uma efetiva ----------
+    // IMPORTANTE: o JSVM é single-threaded — as duas chamadas abaixo são
+    // SEQUENCIAIS. Isto NÃO é um teste de concorrência real: é a REVALIDAÇÃO
+    // ÚNICA do hook (a 2ª chamada encontra o registro gravado pela 1ª e recusa).
     const ag7a = POST(ctx, '/backend/v1/connect/agenda/agendar', {
       clinic: 'lfg',
       date: d0.date,
@@ -296,7 +332,8 @@ cronAdd('connect-agenda-selftest', '*/5 * * * *', () => {
     marca(
       7,
       ag7a.status === 200 && ag7b.status === 409,
-      '1ª tentativa status=' +
+      'REVALIDAÇÃO SEQUENCIAL (JSVM single-threaded, não é concorrência real): ' +
+        '1ª tentativa status=' +
         ag7a.status +
         (idC ? ' (id ' + idC + ')' : '') +
         '; 2ª tentativa status=' +
@@ -307,7 +344,9 @@ cronAdd('connect-agenda-selftest', '*/5 * * * *', () => {
     const can8 = POST(ctx, '/backend/v1/connect/agenda/cancelar', {
       clinic: 'lfg',
       appointment: idA,
-      actor: 'paciente',
+      // o hook 'cancelar' lê body.origin (geovanna→desmarcado_paciente, manual→
+      // desmarcado_clinica) — NÃO lê body.actor
+      origin: 'geovanna',
       reason: 'TESTE FASE 2B — cancelamento controlado',
     })
     const livreDenoVo = POST(ctx, '/backend/v1/connect/agenda/agendar', {
@@ -362,15 +401,16 @@ cronAdd('connect-agenda-selftest', '*/5 * * * *', () => {
     )
 
     // ---------- TESTE 4: agendamento manual reconhecido pelo service ----------
-    // (idB, origin=manual, criado acima) — o GET dia deve listar os DOIS com
-    // origens distintas, provando que registros manuais e da Geovanna convivem
+    // (idB origin=manual e idC origin=geovanna, ambos ainda no dia d0) — o GET dia
+    // deve listar os DOIS com origens distintas. idD NÃO serve: o teste 9 o
+    // remarcou para outro dia antes deste teste.
     const dia4 = GET(ctx, '/backend/v1/connect/agenda/dia', 'clinic=lfg&date=' + d0.date)
     const lista4 = dia4.body && dia4.body.agendamentos ? dia4.body.agendamentos : []
     let achouManual = false
     let achouGeo = false
     for (let i = 0; i < lista4.length; i++) {
       if (lista4[i].id === idB && lista4[i].origin === 'manual') achouManual = true
-      if (lista4[i].id === idD && lista4[i].origin === 'geovanna') achouGeo = true
+      if (lista4[i].id === idC && lista4[i].origin === 'geovanna') achouGeo = true
     }
     marca(
       4,
@@ -469,12 +509,14 @@ cronAdd('connect-agenda-selftest', '*/5 * * * *', () => {
 
     // ---------- limpeza ----------
     for (let i = 0; i < testIds.length; i++) delAppointmentTree(testIds[i])
+    delTipoTeste()
     log(
       'limpeza concluída: ' + testIds.length + ' agendamentos de teste removidos com seus eventos',
     )
   } catch (err) {
     log('ERRO GERAL: ' + String(err && err.message ? err.message : err))
     for (let i = 0; i < testIds.length; i++) delAppointmentTree(testIds[i])
+    delTipoTeste()
     log('limpeza de emergência: ' + testIds.length + ' agendamentos de teste removidos')
   }
 
