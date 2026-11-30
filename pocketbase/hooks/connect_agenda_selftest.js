@@ -8,6 +8,8 @@
  * EXATAMENTE as mesmas regras do hook connect_agenda.js (mesma coleção,
  * mesmo conflito por profissional com duração integral, mesmo status/evento),
  * então um PASSOU aqui é evidência de comportamento em runtime.
+ * A evidência é persistida INCREMENTALMENTE em connect_ai_audit (uma linha
+ * por teste), sobrevivendo a qualquer falha posterior do run.
  *
  * Cada evidência vai no log ('[fase2b-test] ...') e o resumo é persistido em
  * connect_ai_audit (action='fase2b-test'). Roda UMA vez via cron e se
@@ -31,12 +33,43 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
     function log(s) {
       console.log('[fase2b-test] ' + s)
     }
+    // Persistência INCREMENTAL da evidência: uma linha por marco — se qualquer
+    // passo quebrar, o que já rodou fica consultável em connect_ai_audit.
+    function persistirAudit(texto) {
+      try {
+        const colAudit = $app.findCollectionByNameOrId('connect_ai_audit')
+        const audit = new Record(colAudit)
+        audit.set('clinic', 'lfg')
+        audit.set('action', 'fase2b-test')
+        audit.set('detail', String(texto || '').slice(0, 2000))
+        $app.save(audit)
+      } catch (err) {
+        log('aviso: auditoria não persistida: ' + String(err && err.message ? err.message : err))
+      }
+    }
     log('=== INÍCIO dos 13 testes funcionais da Fase 2B (via $app — sem HTTP) ===')
+    persistirAudit('INÍCIO exec=' + new Date().toISOString())
 
     // ---------- limpeza IDEMPOTENTE de resíduos de execuções anteriores ----------
     // Roda ANTES de qualquer teste: apaga tipo(s) de teste antigos, appointments
     // de teste antigos (com seus eventos) e audits antigos — no-op em banco limpo.
+    let inicioPersistido = false
     function limparResiduos() {
+      // audits de runs anteriores (a linha INÍCIO deste run, gravada antes,
+      // é preservada como evidência de partida)
+      try {
+        const old = $app.findRecordsByFilter(
+          'connect_ai_audit',
+          "action = 'fase2b-test'",
+          '-created',
+          100,
+          0,
+        )
+        for (let i = 0; i < old.length; i++) {
+          if (String(old[i].getString('detail') || '').indexOf('INÍCIO exec=') === 0) continue
+          $app.delete(old[i])
+        }
+      } catch (_) {}
       try {
         const resid = $app.findRecordsByFilter(
           'connect_appointment_types',
@@ -65,16 +98,6 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
       } catch (err) {
         log('limpeza prévia appointments: ' + String(err && err.message ? err.message : err))
       }
-      try {
-        const old = $app.findRecordsByFilter(
-          'connect_ai_audit',
-          "action = 'fase2b-test'",
-          '-created',
-          10,
-          0,
-        )
-        for (let i = 0; i < old.length; i++) $app.delete(old[i])
-      } catch (_) {}
     }
 
     function delAppointmentTree(id) {
@@ -738,6 +761,8 @@ if ($os.getenv('CONNECT_SELFTEST_RUN') === '1') {
     function marca(n, ok, detalhe) {
       resultados.push(n + ': ' + (ok ? 'PASSOU' : 'FALHOU') + ' — ' + detalhe)
       log('TESTE ' + n + ' => ' + (ok ? 'PASSOU' : 'FALHOU') + ' | ' + detalhe)
+      // evidência INCREMENTAL: uma linha por teste, sobrevive a falha posterior
+      persistirAudit('TESTE ' + n + (ok ? ' PASSOU' : ' FALHOU') + ' — ' + detalhe)
     }
 
     try {
