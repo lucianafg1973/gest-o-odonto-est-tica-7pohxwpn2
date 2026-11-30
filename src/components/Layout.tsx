@@ -48,8 +48,8 @@ const navItems = [
   { label: 'Banco de Implantes', path: '/banco-implantes', icon: Boxes },
   { label: 'Tabela de Preços', path: '/tabela-precos', icon: Receipt },
   { label: 'Configurações', path: '/configuracoes', icon: Settings },
-  { label: 'LFG Connect AI', path: '/connect', icon: Sparkles },
 ]
+const connectNavItem = { label: 'LFG Connect AI', path: '/connect', icon: Sparkles }
 
 const pageTitles: Record<string, string> = {
   '/': 'Dashboard LFG',
@@ -82,8 +82,8 @@ export function Layout() {
   }
 
   const renderNav = () => (
-    <div className="flex flex-col h-full justify-between py-6 px-4">
-      <div>
+    <div className="flex flex-col h-full py-6 px-4">
+      <div className="shrink-0">
         <div className="flex items-center gap-3 px-3 mb-8">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#C66B4D] flex items-center justify-center shadow-md">
             <Brain className="w-5 h-5 text-white" />
@@ -95,7 +95,7 @@ export function Layout() {
             </p>
           </div>
         </div>
-        <nav className="space-y-1">
+        <nav className="space-y-1 flex-1 min-h-0 overflow-y-auto pb-2">
           {navItems.map((item) => {
             const isActive =
               location.pathname === item.path ||
@@ -126,6 +126,31 @@ export function Layout() {
               </Link>
             )
           })}
+          {/* LFG Connect AI — fixado no fim, sempre visível (não some com a rolagem do menu) */}
+          <div className="sticky bottom-0 -mx-1 mt-1 px-1 pt-2 pb-1 bg-gradient-to-t from-[#2D1B14] via-[#2D1B14] to-transparent">
+            {(() => {
+              const item = connectNavItem
+              const isActive =
+                location.pathname === item.path || location.pathname.startsWith(item.path)
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all relative ring-1 ${
+                    isActive
+                      ? 'bg-[#B3925B]/30 text-[#F5F0E7] ring-[#B3925B]/60'
+                      : 'bg-[#B3925B]/15 text-[#F5F0E7] ring-[#B3925B]/40 hover:bg-[#B3925B]/25'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 text-[#D4AF37]" />
+                  <span className="flex-1">{item.label}</span>
+                  <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]/70" />
+                </Link>
+              )
+            })()}
+          </div>
         </nav>
       </div>
       <div className="pt-4 border-t border-white/10">
@@ -199,6 +224,9 @@ export function Layout() {
                 </p>
                 <p className="text-[10px] text-[#6B4F42]">{user?.email}</p>
               </div>
+              <DropdownMenuItem onClick={() => navigate('/connect')}>
+                <Sparkles className="w-4 h-4 mr-2 text-[#B3925B]" /> LFG Connect AI
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => navigate('/lfg-intelligence')}>
                 <Brain className="w-4 h-4 mr-2 text-[#C66B4D]" /> LFG Intelligence
               </DropdownMenuItem>
