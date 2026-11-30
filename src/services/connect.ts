@@ -270,6 +270,62 @@ export interface ConnectControlEventRecord {
   created: string
 }
 
+export interface ConnectControlNumberRecord {
+  id: string
+  clinic: string
+  number: string
+  label?: string
+  active?: boolean
+  ai_paused?: boolean
+  unit?: string
+  created: string
+  updated: string
+}
+
+/** Números com controle individual (pausa/retomada da IA) — connect_numbers. */
+export const listControlNumbers = () =>
+  pb.collection('connect_numbers').getFullList<ConnectControlNumberRecord>({
+    filter: `clinic="${CONNECT_CLINIC}"`,
+    sort: '-updated',
+  })
+
+/**
+ * Atualiza (ou cria) o controle de um número em connect_numbers.
+ * `idOrNumber` aceita o id do registro OU o número digitado no Controle:
+ * existindo registro para o número, atualiza; não existindo, cria já pausado.
+ */
+export const updateNumberControl = async (
+  idOrNumber: string,
+  data: Partial<ConnectControlNumberRecord>,
+): Promise<ConnectControlNumberRecord> => {
+  const col = pb.collection('connect_numbers')
+  try {
+    const rec = await col.getOne<ConnectControlNumberRecord>(idOrNumber)
+    return await col.update<ConnectControlNumberRecord>(rec.id, data)
+  } catch (err: any) {
+    if (err?.status !== 404) throw err
+  }
+  const porNumero = await col
+    .getFirstListItem<ConnectControlNumberRecord>(
+      `clinic="${CONNECT_CLINIC}" && number="${idOrNumber}"`,
+    )
+    .catch((err: any) => {
+      if (err?.status === 404) return null
+      throw err
+    })
+  if (porNumero) {
+    return col.update<ConnectControlNumberRecord>(porNumero.id, data)
+  }
+  return col.create<ConnectControlNumberRecord>({
+    clinic: CONNECT_CLINIC,
+    number: idOrNumber,
+    label: idOrNumber,
+    active: true,
+    ai_paused: false,
+    ...data,
+  })
+}
+
 /** Conversas (simulação) para o Controle de atendimento. */
 export const getConversations = () =>
   pb.collection('connect_conversations').getFullList<ConnectConversationRecord>({
@@ -484,6 +540,17 @@ export const getAuditList = (limit = 100) =>
   })
 
 /* =====================================================================
+ * Mensagens de uma conversa (simulação)
+ * ===================================================================== */
+
+/** Mensagens de uma conversa em ordem cronológica (connect_messages). */
+export const getSimulationMessages = (conversationId: string) =>
+  pb.collection('connect_messages').getFullList<ConnectMessageRecord>({
+    filter: `conversation="${conversationId}"`,
+    sort: 'created',
+  })
+
+/* =====================================================================
  * Chat com a Geovanna (rota do hook connect_chat.js — streaming SSE)
  * ===================================================================== */
 
@@ -499,6 +566,8 @@ export interface ConnectChatStreamHandlers {
   onError: (err: string) => void
 }
 
+const BACKEND_URL = (import.meta.env.VITE_POCKETBASE_URL || pb.baseUrl || '').replace(/\/$/, '')
+
 export const streamConnectChat = async (
   message: string,
   handlers: ConnectChatStreamHandlers,
@@ -506,7 +575,7 @@ export const streamConnectChat = async (
 ): Promise<void> => {
   try {
     const token = pb.authStore.token
-    const res = await fetch('/backend/v1/connect/chat', {
+    const res = await fetch(`${BACKEND_URL}/backend/v1/connect/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -577,7 +646,7 @@ export interface ConnectChatHistoryItem {
 export const getConnectChatHistory = async (
   conversaId: string,
 ): Promise<ConnectChatHistoryItem[]> => {
-  const res = await fetch('/backend/v1/connect/chat/history/' + conversaId, {
+  const res = await fetch(`${BACKEND_URL}/backend/v1/connect/chat/history/${conversaId}`, {
     headers: { Authorization: pb.authStore.token },
   })
   if (!res.ok) return []

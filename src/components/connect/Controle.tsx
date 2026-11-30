@@ -53,8 +53,8 @@ export function Controle() {
         (await import('@/services/connect')).getSimulationConversations(),
       ])
       setSettings(s)
-      setNumeros(n)
-      setConversas(c)
+      setNumeros(c)
+      setConversas(n)
     } catch (err: any) {
       toast({
         title: 'Erro ao carregar controle',

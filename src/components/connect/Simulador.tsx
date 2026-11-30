@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils'
 import { getProcedures, type ProcedureRecord } from '@/services/procedures'
 import {
   createKnowledge,
-  createSimulation,
   getSimulationMessages,
   streamConnectChat,
   type ConnectConversationRecord,
