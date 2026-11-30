@@ -101,7 +101,8 @@ export async function getAgendaLivre(opts: {
   try {
     configs = (await pb
       .collection('connect_schedule_config')
-      .getFullList<ConnectScheduleConfigRecord>(filtro.join(' && '), {
+      .getFullList<ConnectScheduleConfigRecord>({
+        filter: filtro.join(' && '),
         sort: 'weekday',
       })) as unknown as ConnectScheduleConfigRecord[]
   } catch {
@@ -294,7 +295,7 @@ export async function getTiposAtendimento(somenteAtivos = true): Promise<Connect
   const filtro = somenteAtivos ? 'active = true' : ''
   return await pb
     .collection('connect_appointment_types')
-    .getFullList<ConnectAppointmentType>(filtro, { sort: 'sort' })
+    .getFullList<ConnectAppointmentType>({ filter: filtro, sort: 'sort' })
 }
 
 /** Bloqueia horários (férias/exceção) criando um compromisso interno na agenda central. */
