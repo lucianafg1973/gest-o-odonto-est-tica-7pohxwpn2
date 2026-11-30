@@ -77,14 +77,17 @@ routerAdd(
     // A conversa nativa do agente é a MEMÓRIA da Geovanna. O id é persistido na
     // conversa espelho (connect_conversations.agent_conversation_id) para a
     // memória sobreviver a recarregamentos/novas sessões do Simulador.
+    // "Nova conversa" no Simulador NUNCA manda ids: cada conversa local nova
+    // cria uma conversa NATIVA nova — sem herdar a memória de outra sessão
+    // (a 1ª mensagem volta a disparar a apresentação aprovada).
     let conv
     let agentConvId = String(body.agent_conversation_id || '')
-    try {
-      if (!agentConvId && convRec) {
+    if (!agentConvId && convRec) {
+      try {
         const salvo = String(convRec.getString('agent_conversation_id') || '')
         if (salvo) agentConvId = salvo
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     try {
       conv = agent.getOrCreateConversation({
         user_id: userId,
@@ -94,6 +97,9 @@ routerAdd(
     } catch (err) {
       return agentError(e, err)
     }
+    console.log(
+      '[connect/chat] conversa nativa ' + conv.id + ' (pedida: ' + (agentConvId || 'nova') + ')',
+    )
 
     /* ---------- Contexto opcional como nota (não instrução) ---------- */
     let fullMessage = message
@@ -193,48 +199,78 @@ routerAdd(
               done: true,
             }
           }
-          const ev = extrairEvento(r)
-          if (logados < 2 && ev && ev.raw !== undefined) {
+          const ev = decodificarEvento(r)
+          if (logados < 2) {
             logados++
             try {
               console.log(
-                '[connect/chat] stream#' + logados + ': ' + JSON.stringify(ev.raw).slice(0, 300),
+                '[connect/chat] stream#' +
+                  logados +
+                  ' (bytes=' +
+                  (r && r.length !== undefined ? r.length : 'n/a') +
+                  '): ' +
+                  String(typeof ev.content === 'string' && ev.content ? ev.content : '').slice(
+                    0,
+                    120,
+                  ),
               )
             } catch (_) {}
           }
           if (ev.content) resposta += ev.content
-          if (ev.fim || (r && r.done)) salvarResposta()
+          if (ev.fim && !r.done) salvarResposta()
           return r
         },
       }
     })()
 
-    function extrairEvento(r) {
-      if (!r || typeof r !== 'object') return { raw: r }
-      const value = r.value !== undefined ? r.value : r
-      let obj = value
-      if (typeof obj === 'string') {
-        try {
-          obj = JSON.parse(obj)
-        } catch (_) {
-          return { raw: value, content: String(value) }
+    // ---- Decodificação de eventos SSE brutos (bytes/strings) --------------
+    // O iterador do agente entrega o MESMO SSE cru que o cliente consome:
+    // Uint8Array/number[] com "event: chunk\ndata: {...}" etc. Toda a
+    // acumulação da resposta para o espelho é feita aqui, decodificando
+    // cada formato observado.
+    function decodificarEvento(r) {
+      if (r === null || r === undefined) return { content: '', fim: false }
+
+      // Uint8Array — decodifica os bytes para texto SSE e parseia as linhas.
+      if (typeof r === 'object' && (r instanceof Uint8Array || Array.isArray(r))) {
+        const texto = sseTexto(r)
+        if (texto === null) return { content: '', fim: false }
+        let content = ''
+        let fim = false
+        for (const linha of texto.split('\n')) {
+          if (linha.indexOf('data:') !== 0) continue
+          const payload = linha.slice(5).trim()
+          if (!payload || payload === '[DONE]') continue
+          let evt = null
+          try {
+            evt = JSON.parse(payload)
+          } catch (_) {
+            continue
+          }
+          if (evt && typeof evt.content === 'string') content += evt.content
+          if (evt && (evt.event === 'done' || evt.type === 'done')) fim = true
         }
+        return { content: content, fim: fim }
       }
-      if (!obj || typeof obj !== 'object') return { raw: value }
-      // Formato { event, data } — data pode ser objeto ou string JSON.
+
+      // Objetos de evento já estruturados (formatos alternativos).
+      let obj = r
+      if (typeof r === 'string') {
+        const parsed = tentarJson(r)
+        if (parsed === null) return { content: r, fim: false }
+        obj = parsed
+      }
+      if (!obj || typeof obj !== 'object') return { content: '', fim: false }
+
+      // Formato { event, data } — data pode vir como objeto ou string JSON.
       if (obj.data !== undefined && (obj.event !== undefined || obj.type !== undefined)) {
         let d = obj.data
         if (typeof d === 'string') {
-          try {
-            d = JSON.parse(d)
-          } catch (_) {
-            d = { content: d }
-          }
+          const parsed = tentarJson(d)
+          d = parsed === null ? { content: d } : parsed
         }
         if (d && typeof d === 'object') {
           return {
-            raw: value,
-            name: obj.event || obj.type,
             content: typeof d.content === 'string' ? d.content : '',
             fim:
               obj.event === 'done' ||
@@ -242,17 +278,41 @@ routerAdd(
               (d.conversation_id !== undefined && d.message_id !== undefined),
           }
         }
-        return { raw: value, content: typeof d === 'string' ? d : '', fim: false }
+        return { content: typeof d === 'string' ? d : '', fim: false }
       }
+
       // Formato plano: { content } ou { conversation_id, message_id }.
       return {
-        raw: value,
-        name: obj.event || obj.type || '',
         content: typeof obj.content === 'string' ? obj.content : '',
         fim:
           obj.event === 'done' ||
           obj.type === 'done' ||
           (obj.conversation_id !== undefined && obj.message_id !== undefined),
+      }
+    }
+
+    function sseTexto(r) {
+      try {
+        let txt
+        if (typeof TextDecoder !== 'undefined') {
+          txt = new TextDecoder().decode(r)
+        } else if (typeof Buffer !== 'undefined' && Buffer.from) {
+          txt = Buffer.from(r).toString('utf-8')
+        } else {
+          return null
+        }
+        return typeof txt === 'string' ? txt : null
+      } catch (_) {
+        return null
+      }
+    }
+
+    function tentarJson(s) {
+      try {
+        const v = JSON.parse(s)
+        return v && typeof v === 'object' ? v : null
+      } catch (_) {
+        return null
       }
     }
 
