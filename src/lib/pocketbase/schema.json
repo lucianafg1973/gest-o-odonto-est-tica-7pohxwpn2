@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T10:40:07.735Z",
+  "generatedAt": "2026-11-30T16:05:24.865Z",
   "collections": [
     {
       "name": "users",
@@ -3269,6 +3269,95 @@
         }
       ],
       "indexes": []
+    },
+    {
+      "name": "connect_appointment_types",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "clinic",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "duration_minutes",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "auto_schedule",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "requires_authorization",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "evaluation_policy",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["gratuita", "paga", "cortesia"]
+        },
+        {
+          "name": "evaluation_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "require_advance",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "payment_terms",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sort",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "active",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_connect_appt_types_clinic ON connect_appointment_types (clinic)"
+      ]
     }
   ]
 }
