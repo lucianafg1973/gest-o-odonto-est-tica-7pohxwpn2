@@ -24,9 +24,12 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import { CalendarClock, GripVertical } from 'lucide-react'
+import { CalendarClock, CalendarX2, GripVertical } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SLOT_MIN = 30
@@ -155,12 +158,16 @@ export function AppointmentChip({
   span,
   onOpenDetail,
   onReschedule,
+  onRequestCancel,
 }: {
   app: AppointmentRecord
   span: number
   onOpenDetail: (app: AppointmentRecord) => void
   /** Menu de contexto (botão direito): remarcar para outro horário/dia. */
   onReschedule?: (app: AppointmentRecord) => void
+  /** Menu de contexto (botão direito): desmarcar consulta (clínica ou paciente),
+   * abrindo o diálogo de confirmação (CancelDialog) na página. */
+  onRequestCancel?: (app: AppointmentRecord, kind: 'clinica' | 'paciente') => void
 }) {
   const compromisso = isCompromisso(app)
   const cat = categorizeAppointment(app)
@@ -244,6 +251,30 @@ export function AppointmentChip({
         >
           <CalendarClock className="w-3.5 h-3.5 text-[#C66B4D]" /> Remarcar para outro horário
         </ContextMenuItem>
+        {!compromisso && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger
+              disabled={!onRequestCancel}
+              className="text-xs text-[#2D1B14] gap-2"
+            >
+              <CalendarX2 className="w-3.5 h-3.5 text-red-600" /> Desmarcar/Cancelar
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-56">
+              <ContextMenuItem
+                onClick={() => onRequestCancel?.(app, 'paciente')}
+                className="text-xs text-[#2D1B14] gap-2"
+              >
+                <span className="w-2 h-2 rounded-full bg-pink-600 shrink-0" /> O paciente desmarcou
+              </ContextMenuItem>
+              <ContextMenuItem
+                onClick={() => onRequestCancel?.(app, 'clinica')}
+                className="text-xs text-[#2D1B14] gap-2"
+              >
+                <span className="w-2 h-2 rounded-full bg-orange-600 shrink-0" /> A clínica desmarcou
+              </ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   )

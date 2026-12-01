@@ -573,6 +573,7 @@ export default function CalendarGrid({
                                 ).filter((g) => g.row === slots.indexOf(min))}
                                 onCreateAt={onCreateAt}
                                 onOpenDetail={setDetail}
+                                onRequestCancel={onRequestCancel}
                               />
                             )
                           })
@@ -597,6 +598,7 @@ export default function CalendarGrid({
                                 )}
                                 onCreateAt={onCreateAt}
                                 onOpenDetail={setDetail}
+                                onRequestCancel={onRequestCancel}
                               />
                             )
                           })}
@@ -733,6 +735,7 @@ function SlotCell({
   chips,
   onCreateAt,
   onOpenDetail,
+  onRequestCancel,
   fechado,
   bloqueado,
   isFirst,
@@ -748,6 +751,8 @@ function SlotCell({
   chips: { row: number; span: number; apps: AppointmentRecord[] }[]
   onCreateAt: (opts: { date: string; time: string; professionalId: string }) => void
   onOpenDetail: (app: AppointmentRecord) => void
+  /** Menu de contexto do chip: desmarcar consulta (clinica/paciente) via CancelDialog. */
+  onRequestCancel: (app: AppointmentRecord, kind: 'clinica' | 'paciente') => void
   /** Agenda FECHADA: compromisso de dia inteiro neste dia (clique abre a edição). */
   fechado?: AppointmentRecord | null
   /** Slot BLOQUEADO por compromisso com horário específico (clique abre a edição). */
@@ -800,7 +805,13 @@ function SlotCell({
     >
       {chips.map((g) =>
         g.apps.map((app) => (
-          <AppointmentChip key={app.id} app={app} span={g.span} onOpenDetail={onOpenDetail} />
+          <AppointmentChip
+            key={app.id}
+            app={app}
+            span={g.span}
+            onOpenDetail={onOpenDetail}
+            onRequestCancel={onRequestCancel}
+          />
         )),
       )}
       {chips.length === 0 && freed.length > 0 && (

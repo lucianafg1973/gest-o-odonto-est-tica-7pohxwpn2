@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, Loader2, Send, User, Wrench, RefreshCw, Undo2 } from 'lucide-react'
+import { Bot, Loader2, Send, User, Wrench, RefreshCw, Undo2, FlaskConical } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -181,6 +181,19 @@ export function Simulador() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {/* Aviso de SIMULAÇÃO — nenhuma consulta real é registrada (até a Fase 2D o
+          simulador não escreve na agenda; grava só conversas is_simulation=true). */}
+      <div
+        role="status"
+        className="lg:col-span-2 flex items-start gap-2.5 rounded-lg border border-[#B3925B]/50 bg-[#FAF3E3] px-3.5 py-2.5"
+      >
+        <FlaskConical className="w-4 h-4 mt-0.5 shrink-0 text-[#B3925B]" aria-hidden />
+        <p className="text-xs leading-relaxed text-[#49392F]">
+          <span className="font-semibold">Ambiente de simulação.</span> As respostas da Geovanna
+          aqui são de teste: nenhuma consulta real é registrada na agenda, nenhum lead ou paciente é
+          criado — apenas a conversa de treino fica registrada para consulta posterior.
+        </p>
+      </div>
       {/* Coluna de conversa */}
       <Card className="bg-white border-[#D8C4AA] flex flex-col h-[70dvh]">
         <CardContent className="flex-1 overflow-y-auto p-4 space-y-3">
