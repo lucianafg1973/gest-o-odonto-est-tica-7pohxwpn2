@@ -25,6 +25,16 @@ export default function Pacientes() {
     }
   }, [searchParams, setSearchParams])
 
+  // Atalho do Dashboard "Novo planejamento": como um plano pertence a um
+  // paciente, leva à listagem com o diálogo de seleção aberto.
+  const [pendingPlan, setPendingPlan] = useState(false)
+  useEffect(() => {
+    if (searchParams.get('tab') === 'planejamento') {
+      setPendingPlan(true)
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
   const loadPatients = useCallback(async () => {
     try {
       const list = await getPatients()
@@ -156,6 +166,14 @@ export default function Pacientes() {
         <Plus className="w-6 h-6" />
       </button>
 
+      {pendingPlan && (
+        <div
+          role="status"
+          className="rounded-lg border border-champagne/40 bg-champagne-light/60 px-4 py-3 text-sm text-ink"
+        >
+          Escolha o paciente abaixo para criar o planejamento dele.
+        </div>
+      )}
       <PatientFormDialog open={openModal} onOpenChange={setOpenModal} onSaved={loadPatients} />
     </div>
   )

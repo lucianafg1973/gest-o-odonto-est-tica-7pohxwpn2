@@ -26,12 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
-import {
-  AppointmentRecord,
-  STATUS_LABELS,
-  toLocalInputValue,
-  formatTimeBR,
-} from '@/services/appointments'
+import { AppointmentRecord, STATUS_LABELS } from '@/services/appointments'
 import { LeadRecord } from '@/services/leads'
 import { FinancialTransactionRecord } from '@/services/financial'
 import { GoalRecord } from '@/services/goals'
@@ -81,12 +76,10 @@ const MONTHS_SHORT = [
 
 function statusTone(status: string) {
   const s = (status || '').toLowerCase()
-  if (s === 'cancelado' || s === 'canceled' || s === 'cancelled')
+  if (s === 'desmarcado_clinica' || s === 'desmarcado_paciente')
     return 'text-alert border-alert/30 bg-alert/5'
-  if (s === 'faltou' || s === 'no_show' || s === 'noshow')
-    return 'text-warn border-warn/30 bg-warn/5'
-  if (s === 'realizado' || s === 'completed' || s === 'concluido' || s === 'attended')
-    return 'text-success border-success/30 bg-success/5'
+  if (s === 'faltou') return 'text-warn border-warn/30 bg-warn/5'
+  if (s === 'concluido') return 'text-success border-success/30 bg-success/5'
   return 'text-petro border-petro/25 bg-petro/5'
 }
 
@@ -140,10 +133,10 @@ function buildIndicadores(data: DashboardData): Indicador[] {
   }
 
   const receitasMes = data.transactions.filter(
-    (t) => t.type === 'receita' && inMonth(t.date ?? t.created),
+    (t) => t.transaction_type === 'receita' && inMonth(t.transaction_date ?? t.created),
   )
   const despesasMes = data.transactions.filter(
-    (t) => t.type === 'despesa' && inMonth(t.date ?? t.created),
+    (t) => t.transaction_type === 'despesa' && inMonth(t.transaction_date ?? t.created),
   )
   const faturamento = receitasMes.reduce((s, t) => s + (Number(t.amount) || 0), 0)
   const despesas = despesasMes.reduce((s, t) => s + (Number(t.amount) || 0), 0)
@@ -159,9 +152,9 @@ function buildIndicadores(data: DashboardData): Indicador[] {
   )
   const ticketMedio = realizados.length > 0 ? faturamento / realizados.length : null
 
-  // Taxa de conversão: leads ganhos ÷ leads criados no mês (fonte leads).
+  // Taxa de conversão: leads convertidos em pacientes ÷ leads criados no mês.
   const leadsMes = data.leads.filter((l) => inMonth(l.created))
-  const leadsGanhos = leadsMes.filter((l) => (l.status || '').toLowerCase() === 'ganho')
+  const leadsGanhos = leadsMes.filter((l) => !!l.converted_patient)
   const conversao = leadsMes.length > 0 ? leadsGanhos.length / leadsMes.length : null
 
   return [
@@ -221,8 +214,8 @@ function buildEvolucao(data: DashboardData): { serie: MonthPoint[]; anterior: Mo
   const totalOf = (y: number, m: number) =>
     data.transactions
       .filter((t) => {
-        if (t.type !== 'receita') return false
-        const d = t.date ? new Date(t.date) : null
+        if (t.transaction_type !== 'receita') return false
+        const d = t.transaction_date ? new Date(t.transaction_date) : null
         return d && d.getFullYear() === y && d.getMonth() === m
       })
       .reduce((s, t) => s + (Number(t.amount) || 0), 0)
@@ -244,7 +237,7 @@ function AgendaHoje({ appointments }: { appointments: AppointmentRecord[] }) {
   const hoje = isoDate(new Date())
   const doDia = appointments
     .filter((a) => a.date === hoje)
-    .sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+    .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''))
 
   return (
     <Card className="card-warm">
@@ -273,14 +266,14 @@ function AgendaHoje({ appointments }: { appointments: AppointmentRecord[] }) {
             {doDia.slice(0, 6).map((a) => (
               <li key={a.id} className="flex items-center gap-3 py-2.5">
                 <span className="w-14 shrink-0 text-sm font-semibold text-petro tabular-nums">
-                  {a.time ? formatTimeBR(a.time) : '—'}
+                  {a.start_time || '—'}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-ink truncate">
-                    {a.patient_name || a.title || 'Atendimento'}
+                    {a.expand?.patient?.name || a.entry_title || 'Atendimento'}
                   </p>
-                  {a.professional_name && (
-                    <p className="text-xs text-ink-soft truncate">{a.professional_name}</p>
+                  {a.expand?.professional?.name && (
+                    <p className="text-xs text-ink-soft truncate">{a.expand.professional.name}</p>
                   )}
                 </div>
                 <span
@@ -309,20 +302,17 @@ function AgendaHoje({ appointments }: { appointments: AppointmentRecord[] }) {
 
 /* --------------------------- Metas do mês ---------------------------- */
 
-function MetasMes({ goals }: { goals: GoalRecord[] }) {
+function MetasMes({ goals, faturamentoMes }: { goals: GoalRecord[]; faturamentoMes: number }) {
   const navigate = useNavigate()
   const now = new Date()
   const m = now.getMonth()
   const y = now.getFullYear()
 
   const ativa =
-    goals.find((g) => {
-      const period = (g as { period?: string }).period
-      return period && period.startsWith(`${y}-${String(m + 1).padStart(2, '0')}`)
-    }) || null
+    goals.find((g) => (g.period || '').startsWith(`${y}-${String(m + 1).padStart(2, '0')}`)) || null
 
-  const meta = ativa ? Number((ativa as { target?: number }).target) || 0 : 0
-  const pct = meta > 0 ? Math.min(100, Math.round((realizadoMes / meta) * 100)) : 0
+  const meta = ativa ? Number(ativa.target_value) || 0 : 0
+  const pct = meta > 0 ? Math.min(100, Math.round((faturamentoMes / meta) * 100)) : 0
 
   return (
     <Card className="card-warm">
@@ -354,7 +344,7 @@ function MetasMes({ goals }: { goals: GoalRecord[] }) {
         ) : (
           <div>
             <div className="flex items-baseline justify-between gap-2">
-              <p className="text-2xl font-bold text-ink tabular-nums">{fmtBRL(realizadoMes)}</p>
+              <p className="text-2xl font-bold text-ink tabular-nums">{fmtBRL(faturamentoMes)}</p>
               <p className="text-xs text-ink-soft tabular-nums">de {fmtBRL(meta)}</p>
             </div>
             <div
@@ -395,11 +385,9 @@ function ResumoOperacional({ data }: { data: DashboardData }) {
   }
 
   const consultasHoje = data.appointments.filter((a) => a.date === hoje).length
-  const leadsAtivos = data.leads.filter(
-    (l) => !['ganho', 'perdido'].includes((l.status || '').toLowerCase()),
-  ).length
+  const leadsAtivos = data.leads.filter((l) => !l.converted_patient).length
   const despesasPeriodo = data.transactions
-    .filter((t) => t.type === 'despesa' && inMonth(t.date ?? t.created))
+    .filter((t) => t.transaction_type === 'despesa' && inMonth(t.transaction_date ?? t.created))
     .reduce((s, t) => s + (Number(t.amount) || 0), 0)
   const canceladosMes = data.appointments.filter(
     (a) =>
@@ -456,10 +444,21 @@ export default function Index() {
 
   const primeiroNome = (user?.name || '').trim().split(/\s+/)[0] || 'Profissional'
 
+  const faturamentoMes = useMemo(() => {
+    if (!data) return 0
+    const now = new Date()
+    const inMonth = (iso?: string) => {
+      if (!iso) return false
+      const d = new Date(iso)
+      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
+    }
+    return data.transactions
+      .filter((t) => t.transaction_type === 'receita' && inMonth(t.transaction_date ?? t.created))
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0)
+  }, [data])
+
   const indicadores = data ? buildIndicadores(data) : []
-  const { serie } = data
-    ? buildEvolucao(data)
-    : { serie: [] as MonthPoint[], anterior: [] as MonthPoint[] }
+  const serie = data ? buildEvolucao(data).serie : ([] as MonthPoint[])
   const temDadosSerie = serie.some((p) => p.total > 0)
 
   return (
@@ -602,7 +601,7 @@ export default function Index() {
             )}
           </CardContent>
         </Card>
-        {data && <MetasMes goals={data.goals} />}
+        {data && <MetasMes goals={data.goals} faturamentoMes={faturamentoMes} />}
       </section>
 
       {/* E + F) Agenda do dia + Resumo operacional */}
