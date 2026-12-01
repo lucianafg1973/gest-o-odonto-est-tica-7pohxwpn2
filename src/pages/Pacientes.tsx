@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getPatients, PatientRecord } from '@/services/patients'
 import { Users, Plus, Search, ChevronRight, Phone, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,15 @@ export default function Pacientes() {
   const [searchTerm, setSearchTerm] = useState('')
   const [openModal, setOpenModal] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  // Atalho do Dashboard: /pacientes?new=1 abre o diálogo de novo paciente.
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      setOpenModal(true)
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
 
   const loadPatients = useCallback(async () => {
     try {

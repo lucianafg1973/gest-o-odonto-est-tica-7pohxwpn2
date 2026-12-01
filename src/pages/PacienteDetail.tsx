@@ -174,6 +174,11 @@ const parseDentalNotas = (raw: string | null | undefined): DentalNotas => {
 export default function PacienteDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  // Atalho do Dashboard: /pacientes/:id?tab=planejamento&new=1 cria um planejamento novo.
+  const openNewPlan = searchParams.get('new') === '1'
+  const initialTab = openNewPlan ? searchParams.get('tab') : null
+  const [initialTabHandled, setInitialTabHandled] = useState(false)
 
   const [patient, setPatient] = useState<PatientRecord | null>(null)
   const [medicalRecords, setMedicalRecords] = useState<MedicalRecordItem[]>([])
@@ -712,6 +717,17 @@ export default function PacienteDetail() {
   useEffect(() => {
     loadAllData()
   }, [id])
+
+  // Atalho do Dashboard (?tab=planejamento&new=1): após os dados carregarem,
+  // cria um planejamento novo do tipo pedido e limpa a query da URL.
+  useEffect(() => {
+    if (!openNewPlan || initialTabHandled || !patient) return
+    const kind: PlanKind = initialTab === 'planejamento-hof' ? 'hof' : 'odontologico'
+    setInitialTabHandled(true)
+    setSearchParams({}, { replace: true })
+    handleNewPlan(kind)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openNewPlan, initialTabHandled, patient])
 
   const confirmDeleteImage = async () => {
     if (!imageToDelete) return

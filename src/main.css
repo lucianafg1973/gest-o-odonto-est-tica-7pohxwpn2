@@ -1,74 +1,114 @@
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300..800;1,14..32,300..800&family=Cormorant+Garamond:wght@600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* =====================================================================
+ * LFG Clinic — Premium Design System 1.0
+ * Tokens centralizados: verde-petróleo + champagne, fundo claro neutro.
+ * Fonte operacional: Inter. Serifada (Cormorant) SOMENTE no monograma.
+ * ===================================================================== */
+
 @layer base {
   :root {
-    --background: 36 33% 96%; /* #FAF6F0 */
-    --foreground: 18 36% 13%; /* #2D1B14 */
+    --background: 200 18% 97%; /* #F5F7F8 */
+    --foreground: 205 23% 16%; /* #202B33 */
 
     --card: 0 0% 100%;
-    --card-foreground: 18 36% 13%;
+    --card-foreground: 205 23% 16%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 18 36% 13%;
+    --popover-foreground: 205 23% 16%;
 
-    --primary: 15 52% 54%; /* #C66B4D Terracotta */
+    --primary: 177 46% 16%; /* #173D3B verde-petróleo */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 45 65% 52%; /* #D4AF37 Gold */
-    --secondary-foreground: 18 36% 13%;
+    --secondary: 36 30% 58%; /* #B49A73 champagne */
+    --secondary-foreground: 205 23% 16%;
 
-    --muted: 36 20% 92%;
-    --muted-foreground: 20 15% 40%;
+    --muted: 180 15% 94%;
+    --muted-foreground: 198 11% 40%;
 
-    --accent: 43 75% 92%; /* #FBF3DC */
-    --accent-foreground: 18 36% 13%;
+    --accent: 38 39% 92%; /* #F3EDE2 champagne claro */
+    --accent-foreground: 205 23% 16%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 0 51% 53%; /* #C54B4B alerta */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 33 30% 89%; /* #EDE3D8 */
-    --input: 33 30% 92%;
-    --ring: 15 52% 54%;
+    --border: 170 11% 90%; /* #E2E8E7 */
+    --input: 170 12% 88%;
+    --ring: 177 46% 16%;
 
-    --radius: 0.75rem;
+    --radius: 0.625rem; /* 10px — faixa 8–12px */
   }
 
   body {
-    background-color: #faf6f0;
-    color: #2d1b14;
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    background-color: #f5f7f8;
+    color: #202b33;
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: 'cv11';
   }
 
   h1,
   h2,
-  h3,
+  h3 {
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  /* Serifada apenas no monograma da marca */
+  .font-monogram {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  /* Classes legadas de título (usadas em páginas internas) agora em Inter —
+     serifada restrita ao monograma. */
+  h1.font-serif-title,
+  h2.font-serif-title,
+  h3.font-serif-title,
   .font-serif-title {
-    font-family: 'Playfair Display', Georgia, serif;
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    font-weight: 600;
   }
 }
 
 @layer utilities {
+  /* Botão primário sólido (substitui o degradê terracota/ouro).
+     O nome da classe é preservado: páginas internas que a usam
+     continuam funcionando, agora na identidade nova. */
   .btn-terracotta-gold {
-    background: linear-gradient(135deg, #c66b4d, #d4af37);
+    background-color: #173d3b;
     color: #ffffff;
-    transition: all 0.2s ease;
+    transition:
+      background-color 0.2s ease,
+      box-shadow 0.2s ease;
   }
   .btn-terracotta-gold:hover {
-    filter: brightness(1.06);
-    box-shadow: 0 4px 15px rgba(198, 107, 77, 0.35);
+    background-color: #1e4f4c;
+    box-shadow: 0 4px 14px rgba(23, 61, 59, 0.25);
   }
 
   .card-warm {
     background-color: #ffffff;
-    border: 1px solid #ede3d8;
-    box-shadow: 0 4px 20px -6px rgba(45, 27, 20, 0.06);
-    transition: all 0.2s ease;
+    border: 1px solid #e2e8e7;
+    box-shadow: 0 2px 10px rgba(23, 61, 59, 0.05);
+    transition: box-shadow 0.2s ease;
   }
   .card-warm:hover {
-    box-shadow: 0 10px 30px -8px rgba(45, 27, 20, 0.12);
+    box-shadow: 0 6px 20px -6px rgba(23, 61, 59, 0.12);
+  }
+
+  .success-text {
+    color: #27845e;
+  }
+  .alert-text {
+    color: #c54b4b;
+  }
+  .warn-text {
+    color: #c28b35;
   }
 }

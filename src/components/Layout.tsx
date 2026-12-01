@@ -1,28 +1,31 @@
-import { useState } from 'react'
-import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import {
   LayoutDashboard,
+  Calendar,
+  Users,
+  FileText,
   UserPlus,
   MessageCircle,
-  Calendar,
-  TrendingUp,
-  Users,
-  UserCog,
-  Target,
-  BarChart3,
-  Brain,
-  Boxes,
-  Receipt,
   Wallet,
+  Receipt,
+  Target,
   Package,
+  UserCog,
+  BarChart3,
+  Boxes,
+  Brain,
   Settings,
   LogOut,
   Menu,
   Sparkles,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
+import { Sheet, SheetContent, SheetTrigger, SheetTitle } from '@/components/ui/sheet'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -31,220 +34,419 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 
-const navItems = [
-  { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-  { label: 'Pacientes', path: '/pacientes', icon: Users, highlight: true },
-  { label: 'Agenda', path: '/agenda', icon: Calendar },
-  { label: 'Leads', path: '/leads', icon: UserPlus },
-  { label: 'Conversas', path: '/conversas', icon: MessageCircle },
-  { label: 'Vendas', path: '/vendas', icon: TrendingUp },
-  { label: 'Financeiro', path: '/financeiro', icon: Wallet },
-  { label: 'Estoque', path: '/estoque', icon: Package },
-  { label: 'Equipe', path: '/equipe', icon: UserCog },
-  { label: 'Metas', path: '/metas', icon: Target },
-  { label: 'Indicadores', path: '/indicadores', icon: BarChart3 },
-  { label: 'LFG Intelligence', path: '/lfg-intelligence', icon: Brain },
-  { label: 'Banco de Implantes', path: '/banco-implantes', icon: Boxes },
-  { label: 'Tabela de Preços', path: '/tabela-precos', icon: Receipt },
-  { label: 'Configurações', path: '/configuracoes', icon: Settings },
+/* =====================================================================
+ * LFG Clinic — Premium Design System 1.0
+ * Menu lateral agrupado, recolhível (só ícones), perfil no rodapé.
+ * LFG Connect AI segue fixado sticky-bottom + atalho no menu do avatar.
+ * ===================================================================== */
+
+type NavLeaf = { label: string; path: string; icon: typeof Calendar }
+type NavGroup = { label: string; items: NavLeaf[] }
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Visão geral',
+    items: [{ label: 'Dashboard', path: '/', icon: LayoutDashboard }],
+  },
+  {
+    label: 'Atendimento',
+    items: [
+      { label: 'Agenda', path: '/agenda', icon: Calendar },
+      { label: 'Pacientes', path: '/pacientes', icon: Users },
+      { label: 'Planejamento', path: '/vendas', icon: FileText },
+      { label: 'Documentos', path: '/lfg-intelligence', icon: Brain },
+    ],
+  },
+  {
+    label: 'Relacionamento',
+    items: [
+      { label: 'Leads/CRM', path: '/leads', icon: UserPlus },
+      { label: 'Conversas', path: '/conversas', icon: MessageCircle },
+    ],
+  },
+  {
+    label: 'Gestão',
+    items: [
+      { label: 'Financeiro', path: '/financeiro', icon: Wallet },
+      { label: 'Precificação', path: '/tabela-precos', icon: Receipt },
+      { label: 'Metas', path: '/metas', icon: Target },
+      { label: 'Estoque', path: '/estoque', icon: Package },
+      { label: 'Equipe', path: '/equipe', icon: UserCog },
+      { label: 'Relatórios', path: '/indicadores', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'Administração',
+    items: [{ label: 'Configurações', path: '/configuracoes', icon: Settings }],
+  },
 ]
+
+/** Itens existentes que ficaram fora dos grupos temáticos — módulos de apoio. */
+const NAV_EXTRA: NavLeaf[] = [
+  { label: 'Vendas', path: '/vendas', icon: BarChart3 },
+  { label: 'Banco de Implantes', path: '/banco-implantes', icon: Boxes },
+]
+
 const connectNavItem = { label: 'LFG Connect AI', path: '/connect', icon: Sparkles }
 
 const pageTitles: Record<string, string> = {
-  '/': 'Dashboard LFG',
+  '/': 'Dashboard',
   '/leads': 'Leads & Captação',
   '/conversas': 'Conversas & Relacionamento',
-  '/agenda': 'Agenda Inteligente',
+  '/agenda': 'Agenda',
   '/vendas': 'Vendas & Propostas',
-  '/pacientes': 'Gestão de Pacientes',
+  '/pacientes': 'Pacientes',
   '/equipe': 'Equipe & Profissionais',
   '/metas': 'Metas & Objetivos',
-  '/indicadores': 'Indicadores Financeiros',
+  '/indicadores': 'Indicadores',
   '/lfg-intelligence': 'LFG Intelligence',
   '/banco-implantes': 'Banco de Implantes',
   '/financeiro': 'Financeiro',
-  '/estoque': 'Estoque de Materiais',
+  '/estoque': 'Estoque',
   '/tabela-precos': 'Tabela de Preços',
   '/configuracoes': 'Configurações',
 }
-// LFG Connect AI tem shell próprio (não passa pelo header do Layout)
+
+const ACTIVE = 'bg-white/12 text-white font-semibold'
+const ACTIVE_BAR = 'absolute left-0 top-1.5 bottom-1.5 w-1 bg-champagne rounded-r-full'
+const IDLE = 'text-white/75 hover:bg-white/8 hover:text-white'
+
+function initials(name?: string) {
+  const n = (name || '').trim()
+  if (!n) return 'U'
+  const parts = n.split(/\s+/)
+  return (parts[0][0] + (parts[1]?.[0] || '')).toUpperCase()
+}
+
+function firstName(name?: string) {
+  return (name || '').trim().split(/\s+/)[0] || 'Profissional'
+}
+
+function Monogram({ size = 'md' }: { size?: 'md' | 'sm' }) {
+  return (
+    <div
+      className={cn(
+        'shrink-0 rounded-lg bg-white/10 border border-champagne/45 flex items-center justify-center',
+        size === 'md' ? 'w-9 h-9' : 'w-7 h-7',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'font-monogram text-champagne leading-none',
+          size === 'md' ? 'text-base' : 'text-xs',
+        )}
+      >
+        LFG
+      </span>
+    </div>
+  )
+}
 
 export function Layout() {
   const { user, signOut } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+
+  // Colapsado por padrão em telas menores que 1024px (nunca ficou colapsado lá).
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    setCollapsed(!mq.matches)
+  }, [])
+
+  useEffect(() => {
+    setMobileOpen(false)
+  }, [location.pathname])
+
+  const todayLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString('pt-BR', {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      }),
+    [],
+  )
 
   const getTitle = () => {
     if (location.pathname.startsWith('/pacientes/')) return 'Prontuário do Paciente'
-    return pageTitles[location.pathname] || 'LFG Software'
+    return pageTitles[location.pathname] || 'LFG Clinic'
+  }
+
+  const isLeafActive = (leaf: NavLeaf) =>
+    leaf.path === '/'
+      ? location.pathname === '/'
+      : location.pathname === leaf.path || location.pathname.startsWith(leaf.path + '/')
+
+  const groupHasActive = (g: NavGroup) => g.items.some(isLeafActive)
+
+  const renderGroupLabel = (label: string) =>
+    collapsed ? (
+      <div className="mx-auto my-2 h-px w-6 bg-white/15" aria-hidden="true" />
+    ) : (
+      <p
+        className="px-3 mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-white/40"
+        aria-hidden="true"
+      >
+        {label}
+      </p>
+    )
+
+  const renderLeaf = (leaf: NavLeaf) => {
+    const active = isLeafActive(leaf)
+    const Icon = leaf.icon
+    return (
+      <Link
+        key={leaf.path}
+        to={leaf.path}
+        title={collapsed ? leaf.label : undefined}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne/70 relative',
+          collapsed && 'justify-center px-0',
+          active ? ACTIVE : IDLE,
+        )}
+      >
+        {active && <span className={ACTIVE_BAR} aria-hidden="true" />}
+        <Icon className={cn('w-4 h-4 shrink-0', active ? 'text-champagne' : 'opacity-80')} />
+        <span className={cn('truncate', collapsed && 'sr-only')}>{leaf.label}</span>
+      </Link>
+    )
   }
 
   const renderNav = () => (
-    <div className="flex flex-col h-full py-6 px-4 min-h-0">
-      <div className="shrink-0">
-        <div className="flex items-center gap-3 px-3 mb-8">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#C66B4D] flex items-center justify-center shadow-md">
-            <Brain className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="font-serif-title font-bold text-lg text-[#FAF6F0] leading-none">LFG</h1>
-            <p className="text-[11px] text-[#D4AF37] font-medium tracking-wider uppercase mt-1">
-              Software
+    <div className="flex flex-col h-full min-h-0 bg-petro text-white">
+      {/* Marca */}
+      <div
+        className={cn(
+          'shrink-0 flex items-center gap-3 px-4 py-4 border-b border-white/10',
+          collapsed && 'justify-center px-2',
+        )}
+      >
+        <Monogram />
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="text-sm font-semibold leading-tight text-white">LFG Clinic</p>
+            <p className="text-[10px] text-white/55 truncate leading-tight mt-0.5">
+              Inteligência em gestão clínica
             </p>
           </div>
-        </div>
+        )}
       </div>
-      {/* Lista de itens: rola dentro da própria sidebar (nav é filho direto do flex-col h-full) */}
-      <nav className="space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain pb-2">
-        {navItems.map((item) => {
-          const isActive =
-            location.pathname === item.path ||
-            (item.path !== '/' && location.pathname.startsWith(item.path))
-          const Icon = item.icon
-          const highlight = 'highlight' in item && item.highlight
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all relative ${
-                isActive
-                  ? 'bg-[#C66B4D]/20 text-[#D4AF37] font-semibold'
-                  : highlight
-                    ? 'bg-white/10 text-[#EDE3D8] font-semibold hover:bg-white/15 hover:text-white ring-1 ring-[#D4AF37]/40'
-                    : 'text-[#EDE3D8]/80 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              {isActive && (
-                <div className="absolute left-0 top-2 bottom-2 w-1.5 bg-[#D4AF37] rounded-r-full" />
-              )}
-              {!isActive && highlight && (
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
-              )}
-              <Icon className={`w-4 h-4 ${isActive ? 'text-[#D4AF37]' : 'text-[#EDE3D8]/70'}`} />
-              <span>{item.label}</span>
-            </Link>
-          )
-        })}
-        {/* LFG Connect AI — fixado no fim, sempre visível (não some com a rolagem do menu) */}
-        <div className="sticky bottom-0 -mx-1 mt-1 px-1 pt-2 pb-1 bg-gradient-to-t from-[#2D1B14] via-[#2D1B14] to-transparent">
+
+      {/* Grupos + itens extras */}
+      <nav
+        className={cn(
+          'flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]',
+          collapsed && 'px-1.5',
+        )}
+        aria-label="Menu principal"
+      >
+        {NAV_GROUPS.map((g) => (
+          <div key={g.label}>
+            {renderGroupLabel(g.label)}
+            <div className="space-y-0.5">
+              {g.items.map((leaf) => renderLeaf({ ...leaf, icon: leaf.icon }))}
+            </div>
+          </div>
+        ))}
+        {/* Módulos existentes fora dos grupos temáticos — sem grupo próprio */}
+        {NAV_EXTRA.map((leaf) => (
+          <div key={leaf.path} className="mt-2">
+            {renderLeaf(leaf)}
+          </div>
+        ))}
+        {/* LFG Connect AI — fixado no fim, sempre visível (comportamento preservado) */}
+        <div className="sticky bottom-0 mt-2 pt-2 pb-1 bg-gradient-to-t from-petro via-petro to-transparent">
           {(() => {
             const item = connectNavItem
-            const isActive =
-              location.pathname === item.path || location.pathname.startsWith(item.path)
+            const active = location.pathname.startsWith(item.path)
             const Icon = item.icon
             return (
               <Link
-                key={item.path}
                 to={item.path}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all relative ring-1 ${
-                  isActive
-                    ? 'bg-[#B3925B]/30 text-[#F5F0E7] ring-[#B3925B]/60'
-                    : 'bg-[#B3925B]/15 text-[#F5F0E7] ring-[#B3925B]/40 hover:bg-[#B3925B]/25'
-                }`}
+                title={collapsed ? item.label : undefined}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ring-1 ring-champagne/40 bg-champagne/15 text-champagne hover:bg-champagne/25',
+                  collapsed && 'justify-center px-0',
+                )}
               >
-                <Icon className="w-4 h-4 text-[#D4AF37]" />
-                <span className="flex-1">{item.label}</span>
-                <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]/70" />
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{item.label}</span>
               </Link>
             )
           })()}
         </div>
       </nav>
-      <div className="pt-4 border-t border-white/10 shrink-0">
-        <div className="flex items-center justify-between p-2 rounded-xl bg-white/5">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <Avatar className="w-9 h-9 border border-[#D4AF37]/40">
-              <AvatarFallback className="bg-[#C66B4D] text-white text-xs font-bold">
-                {user?.name ? user.name.slice(0, 2).toUpperCase() : 'DR'}
-              </AvatarFallback>
-            </Avatar>
-            <div className="truncate">
+
+      {/* Perfil no rodapé */}
+      <div className="shrink-0 border-t border-white/10 p-3">
+        <div
+          className={cn(
+            'flex items-center gap-2.5 rounded-lg px-2 py-2',
+            collapsed && 'justify-center px-0',
+          )}
+        >
+          <Avatar className="w-8 h-8 border border-champagne/50">
+            <AvatarFallback className="bg-champagne/90 text-petro text-xs font-bold">
+              {initials(user?.name)}
+            </AvatarFallback>
+          </Avatar>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-white truncate">{user?.name || 'Usuário'}</p>
-              <p className="text-[10px] text-[#EDE3D8]/60 truncate">{user?.email}</p>
+              <p className="text-[10px] text-white/55 truncate">{user?.email}</p>
             </div>
-          </div>
+          )}
+        </div>
+        {!collapsed && (
           <Button
             variant="ghost"
-            size="icon"
+            size="sm"
             onClick={() => {
               signOut()
               navigate('/login')
             }}
-            className="text-red-300 hover:text-red-100 hover:bg-red-500/20 h-8 w-8"
+            className="w-full justify-start text-white/70 hover:text-white hover:bg-white/10 h-8 mt-1"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-3.5 h-3.5" /> Sair
           </Button>
-        </div>
+        )}
       </div>
     </div>
   )
 
   return (
-    <div className="min-h-screen flex bg-[#FAF6F0]">
-      <aside className="hidden md:block w-64 bg-gradient-to-b from-[#3E2723] to-[#2D1B14] fixed inset-y-0 left-0 z-30 shadow-xl border-r border-[#3E2723]">
+    <div className="min-h-dvh flex bg-surface-page">
+      {/* Sidebar desktop (recolhível) */}
+      <aside
+        className={cn(
+          'hidden md:flex flex-col fixed inset-y-0 left-0 z-30 transition-[width] duration-200',
+          collapsed ? 'w-[64px]' : 'w-60',
+        )}
+      >
         {renderNav()}
       </aside>
-      <div className="flex-1 md:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 bg-[#FAF6F0]/90 backdrop-blur-md border-b border-[#EDE3D8] px-4 md:px-8 py-3.5 flex items-center justify-between shadow-subtle">
-          <div className="flex items-center gap-3">
-            <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="md:hidden text-[#2D1B14]">
-                  <Menu className="w-6 h-6" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent
-                side="left"
-                className="p-0 w-64 bg-gradient-to-b from-[#3E2723] to-[#2D1B14] border-r-0"
+
+      <div
+        className={cn(
+          'flex-1 flex flex-col min-w-0 transition-[padding] duration-200',
+          collapsed ? 'md:pl-[64px]' : 'md:pl-60',
+        )}
+      >
+        {/* Cabeçalho compacto */}
+        <header className="sticky top-0 z-20 bg-surface-page/90 backdrop-blur-md border-b border-surface-border px-4 md:px-6 py-2.5 flex items-center gap-3">
+          {/* Menu mobile */}
+          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden text-ink"
+                aria-label="Abrir menu"
               >
-                {renderNav()}
-              </SheetContent>
-            </Sheet>
-            <h1 className="font-serif-title text-xl md:text-2xl font-bold text-[#2D1B14]">
-              {getTitle()}
-            </h1>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="rounded-full p-1 h-auto">
-                <Avatar className="w-8 h-8 border border-[#D4AF37]">
-                  <AvatarFallback className="bg-[#C66B4D] text-white text-xs font-bold">
-                    {user?.name ? user.name.slice(0, 2).toUpperCase() : 'DR'}
-                  </AvatarFallback>
-                </Avatar>
+                <Menu className="w-5 h-5" />
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48 bg-white border-[#EDE3D8]">
-              <div className="px-3 py-2 border-b border-[#EDE3D8]">
-                <p className="text-xs font-semibold text-[#2D1B14]">
-                  {user?.name || 'Profissional'}
-                </p>
-                <p className="text-[10px] text-[#6B4F42]">{user?.email}</p>
+            </SheetTrigger>
+            <SheetContent side="left" className="p-0 w-64 border-r-0 [&>button]:hidden">
+              <SheetTitle className="sr-only">Menu de navegação</SheetTitle>
+              <div className="relative h-full">
+                {renderNav()}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-2 top-3 text-white/70 hover:text-white hover:bg-white/10"
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Fechar menu"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
               </div>
-              <DropdownMenuItem onClick={() => navigate('/connect')}>
-                <Sparkles className="w-4 h-4 mr-2 text-[#B3925B]" /> LFG Connect AI
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate('/lfg-intelligence')}>
-                <Brain className="w-4 h-4 mr-2 text-[#C66B4D]" /> LFG Intelligence
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  signOut()
-                  navigate('/login')
-                }}
-                className="text-red-600"
-              >
-                <LogOut className="w-4 h-4 mr-2" /> Sair do sistema
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </SheetContent>
+          </Sheet>
+
+          {/* Botão recolher/expandir (desktop) */}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden md:inline-flex text-ink-soft hover:text-ink"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="w-4.5 h-4.5" />
+            ) : (
+              <PanelLeftClose className="w-4.5 h-4.5" />
+            )}
+          </Button>
+
+          <h1 className="text-base md:text-lg font-semibold text-ink truncate">{getTitle()}</h1>
+
+          <div className="hidden lg:flex items-center gap-2 text-xs text-ink-soft min-w-0">
+            <span className="text-surface-border" aria-hidden="true">
+              ·
+            </span>
+            <span className="truncate capitalize-first">{todayLabel}</span>
+            <span className="text-surface-border" aria-hidden="true">
+              ·
+            </span>
+            <span className="truncate font-medium text-ink-soft">LFG Clinic</span>
+          </div>
+
+          <div className="ml-auto flex items-center gap-2">
+            {/* Clínica ativa (single-clínica hoje; label simples, sem seletor) */}
+            <span className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-surface-border bg-white px-3 py-1 text-xs font-medium text-ink-soft">
+              <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+              Clínica ativa: LFG Clinic
+            </span>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="rounded-full p-0.5 h-auto focus-visible:ring-champagne"
+                  aria-label="Menu do usuário"
+                >
+                  <Avatar className="w-8 h-8 border border-champagne/50">
+                    <AvatarFallback className="bg-champagne/90 text-petro text-xs font-bold">
+                      {initials(user?.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <div className="px-3 py-2 border-b border-surface-border">
+                  <p className="text-xs font-semibold text-ink">{user?.name || 'Profissional'}</p>
+                  <p className="text-[10px] text-ink-soft">{user?.email}</p>
+                </div>
+                <DropdownMenuItem onClick={() => navigate('/connect')}>
+                  <Sparkles className="w-4 h-4 mr-2 text-champagne" /> LFG Connect AI
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate('/lfg-intelligence')}>
+                  <Brain className="w-4 h-4 mr-2 text-petro" /> LFG Intelligence
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    signOut()
+                    navigate('/login')
+                  }}
+                  className="text-alert"
+                >
+                  <LogOut className="w-4 h-4 mr-2" /> Sair do sistema
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </header>
-        <main className="flex-1 p-4 md:p-8 animate-fade-in">
+
+        <main className="flex-1 p-4 md:p-6 min-w-0">
           <Outlet />
         </main>
       </div>

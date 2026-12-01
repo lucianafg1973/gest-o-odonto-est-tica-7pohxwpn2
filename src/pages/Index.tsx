@@ -1,311 +1,618 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
-import { useRealtime } from '@/hooks/use-realtime'
-import { getFinancialTransactions, FinancialTransactionRecord } from '@/services/financial'
-import { getAppointments, AppointmentRecord } from '@/services/appointments'
-import { getLeads, LeadRecord } from '@/services/leads'
-import { getGoals, GoalRecord } from '@/services/goals'
-import { getLfgIntelligence } from '@/services/ai'
-import { PatientFormDialog } from '@/components/patients/PatientFormDialog'
+import { getAppointments } from '@/services/appointments'
+import { getLeads } from '@/services/leads'
+import { getFinancialTransactions } from '@/services/financial'
+import { getGoals } from '@/services/goals'
 import {
-  DollarSign,
-  TrendingUp,
-  Target,
-  Brain,
-  Sparkles,
-  ChevronRight,
+  CalendarPlus,
   UserPlus,
-  Calendar,
+  FilePlus2,
+  Sparkles,
+  CalendarDays,
+  ChevronRight,
+  Wallet,
+  Receipt,
+  Percent,
+  PiggyBank,
+  Target,
   Users,
+  ArrowDownRight,
+  ArrowUpRight,
+  ListTodo,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ChartContainer, ChartConfig } from '@/components/ui/chart'
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, ResponsiveContainer } from 'recharts'
-import { toast } from '@/hooks/use-toast'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
+import {
+  AppointmentRecord,
+  STATUS_LABELS,
+  toLocalInputValue,
+  formatTimeBR,
+} from '@/services/appointments'
+import { LeadRecord } from '@/services/leads'
+import { FinancialTransactionRecord } from '@/services/financial'
+import { GoalRecord } from '@/services/goals'
+import { cn } from '@/lib/utils'
 
-export default function Index() {
-  const { user } = useAuth()
-  const navigate = useNavigate()
-  const [transactions, setTransactions] = useState<FinancialTransactionRecord[]>([])
-  const [appointments, setAppointments] = useState<AppointmentRecord[]>([])
-  const [leads, setLeads] = useState<LeadRecord[]>([])
-  const [goals, setGoals] = useState<GoalRecord[]>([])
-  const [aiReport, setAiReport] = useState<string | null>(null)
-  const [reportLoading, setReportLoading] = useState(false)
-  const [newPatientOpen, setNewPatientOpen] = useState(false)
+/* =====================================================================
+ * Dashboard — LFG Clinic Premium Design System 1.0
+ * Dados reais das coleções existentes (appointments, leads,
+ * financial_transactions, goals). Nada simulado; percentuais de
+ * comparação só quando há período anterior completo.
+ * ===================================================================== */
 
-  const loadData = async () => {
-    try {
-      setTransactions(await getFinancialTransactions())
-      setAppointments(await getAppointments())
-      setLeads(await getLeads())
-      setGoals(await getGoals())
-    } catch {
-      /* ignored */
-    }
-  }
+const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+/** "R$ 1.075,00" compacto para eixos: R$ 1,1 mil / R$ 12 mil / R$ 1,2 mi */
+function fmtBRLAxis(v: number) {
+  if (Math.abs(v) >= 1_000_000)
+    return `R$ ${(v / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`
+  if (Math.abs(v) >= 1_000)
+    return `R$ ${(v / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
+  return fmtBRL(v)
+}
+
+type MonthPoint = { label: string; total: number }
+
+function isoDate(d: Date) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+const MONTHS_SHORT = [
+  'jan',
+  'fev',
+  'mar',
+  'abr',
+  'mai',
+  'jun',
+  'jul',
+  'ago',
+  'set',
+  'out',
+  'nov',
+  'dez',
+]
+
+function statusTone(status: string) {
+  const s = (status || '').toLowerCase()
+  if (s === 'cancelado' || s === 'canceled' || s === 'cancelled')
+    return 'text-alert border-alert/30 bg-alert/5'
+  if (s === 'faltou' || s === 'no_show' || s === 'noshow')
+    return 'text-warn border-warn/30 bg-warn/5'
+  if (s === 'realizado' || s === 'completed' || s === 'concluido' || s === 'attended')
+    return 'text-success border-success/30 bg-success/5'
+  return 'text-petro border-petro/25 bg-petro/5'
+}
+
+type DashboardData = {
+  appointments: AppointmentRecord[]
+  leads: LeadRecord[]
+  transactions: FinancialTransactionRecord[]
+  goals: GoalRecord[]
+}
+
+function useDashboardData() {
+  const [data, setData] = useState<DashboardData | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    loadData()
-  }, [])
-  useRealtime('financial_transactions', () => loadData())
-  useRealtime('appointments', () => loadData())
-  useRealtime('leads', () => loadData())
-
-  const revenue = transactions
-    .filter((t) => t.transaction_type === 'receita' && t.status === 'pago')
-    .reduce((s, t) => s + (t.amount || 0), 0)
-  const expenses = transactions
-    .filter((t) => t.transaction_type === 'despesa' && t.status === 'pago')
-    .reduce((s, t) => s + (t.amount || 0), 0)
-  const profit = revenue - expenses
-  const paidCount = transactions.filter(
-    (t) => t.transaction_type === 'receita' && t.status === 'pago',
-  ).length
-  const avgTicket = paidCount > 0 ? revenue / paidCount : 0
-  const completed = appointments.filter((a) => a.status === 'concluido').length
-  const conversionRate =
-    appointments.length > 0 ? Math.round((completed / appointments.length) * 100) : 0
-  const goalTarget = goals.reduce((s, g) => s + (g.target_value || 0), 0)
-  const goalProgress = goalTarget > 0 ? Math.round((revenue / goalTarget) * 100) : 0
-
-  const monthNames = [
-    'Jan',
-    'Fev',
-    'Mar',
-    'Abr',
-    'Mai',
-    'Jun',
-    'Jul',
-    'Ago',
-    'Set',
-    'Out',
-    'Nov',
-    'Dez',
-  ]
-  const chartData = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date()
-    d.setMonth(d.getMonth() - (5 - i))
-    const m = d.getMonth()
-    const y = d.getFullYear()
-    const monthRev = transactions
-      .filter((t) => {
-        if (t.transaction_type !== 'receita' || t.status !== 'pago') return false
-        const td = new Date(t.transaction_date)
-        return td.getMonth() === m && td.getFullYear() === y
+    let alive = true
+    Promise.all([getAppointments(), getLeads(), getFinancialTransactions(), getGoals()])
+      .then(([appointments, leads, transactions, goals]) => {
+        if (alive) setData({ appointments, leads, transactions, goals })
       })
-      .reduce((s, t) => s + (t.amount || 0), 0)
-    return { month: monthNames[m], receita: monthRev }
-  })
-
-  const chartConfig: ChartConfig = { receita: { label: 'Receita', color: 'hsl(15 52% 54%)' } }
-
-  const handleAi = async () => {
-    setReportLoading(true)
-    try {
-      const res = await getLfgIntelligence()
-      setAiReport(res.report)
-      toast({ title: 'Análise LFG Intelligence gerada!' })
-    } catch {
-      toast({ title: 'Erro ao gerar análise', variant: 'destructive' })
-    } finally {
-      setReportLoading(false)
+      .catch((e) => {
+        if (alive) setError(e?.message || 'Erro ao carregar dados do dashboard')
+      })
+    return () => {
+      alive = false
     }
+  }, [])
+
+  return { data, error }
+}
+
+/* ---------------------------- Indicadores ---------------------------- */
+
+type Indicador = {
+  key: string
+  label: string
+  value: string
+  hint: string | null
+  icon: typeof Wallet
+  tone: 'neutral' | 'success' | 'warn' | 'alert'
+}
+
+function buildIndicadores(data: DashboardData): Indicador[] {
+  const now = new Date()
+  const m = now.getMonth()
+  const y = now.getFullYear()
+  const inMonth = (iso?: string) => {
+    if (!iso) return false
+    const d = new Date(iso)
+    return d.getFullYear() === y && d.getMonth() === m
   }
 
-  const stats = [
+  const receitasMes = data.transactions.filter(
+    (t) => t.type === 'receita' && inMonth(t.date ?? t.created),
+  )
+  const despesasMes = data.transactions.filter(
+    (t) => t.type === 'despesa' && inMonth(t.date ?? t.created),
+  )
+  const faturamento = receitasMes.reduce((s, t) => s + (Number(t.amount) || 0), 0)
+  const despesas = despesasMes.reduce((s, t) => s + (Number(t.amount) || 0), 0)
+  const resultado = faturamento - despesas
+
+  // Ticket médio: faturamento do mês ÷ atendimentos realizados no mês.
+  const realizados = data.appointments.filter(
+    (a) =>
+      inMonth(a.date) &&
+      !['cancelado', 'canceled', 'cancelled', 'faltou', 'no_show'].includes(
+        (a.status || '').toLowerCase(),
+      ),
+  )
+  const ticketMedio = realizados.length > 0 ? faturamento / realizados.length : null
+
+  // Taxa de conversão: leads ganhos ÷ leads criados no mês (fonte leads).
+  const leadsMes = data.leads.filter((l) => inMonth(l.created))
+  const leadsGanhos = leadsMes.filter((l) => (l.status || '').toLowerCase() === 'ganho')
+  const conversao = leadsMes.length > 0 ? leadsGanhos.length / leadsMes.length : null
+
+  return [
     {
-      label: 'Faturamento',
-      value: `R$ ${revenue.toLocaleString('pt-BR')}`,
-      icon: DollarSign,
-      color: '#C66B4D',
+      key: 'faturamento',
+      label: 'Faturamento do mês',
+      value: fmtBRL(faturamento),
+      hint: 'Receitas registradas no mês',
+      icon: Wallet,
+      tone: 'neutral',
     },
     {
-      label: 'Ticket Médio',
-      value: `R$ ${avgTicket.toFixed(0)}`,
-      icon: TrendingUp,
-      color: '#D4AF37',
+      key: 'ticket',
+      label: 'Ticket médio',
+      value: ticketMedio === null ? '—' : fmtBRL(ticketMedio),
+      hint:
+        ticketMedio === null
+          ? 'Sem atendimentos realizados no mês'
+          : `Faturamento ÷ ${realizados.length} atendimento(s) realizado(s)`,
+      icon: Receipt,
+      tone: 'neutral',
     },
-    { label: 'Taxa de Conversão', value: `${conversionRate}%`, icon: Target, color: '#C66B4D' },
     {
-      label: 'Lucratividade',
-      value: `R$ ${profit.toLocaleString('pt-BR')}`,
-      icon: Sparkles,
-      color: '#D4AF37',
+      key: 'conversao',
+      label: 'Taxa de conversão',
+      value:
+        conversao === null
+          ? '—'
+          : `${(conversao * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`,
+      hint:
+        conversao === null
+          ? 'Sem leads no mês'
+          : `${leadsGanhos.length} de ${leadsMes.length} lead(s) do mês`,
+      icon: Percent,
+      tone: 'neutral',
     },
+    {
+      key: 'resultado',
+      label: 'Resultado financeiro',
+      value: fmtBRL(resultado),
+      hint: 'Receitas − despesas do mês',
+      icon: PiggyBank,
+      tone: resultado > 0 ? 'success' : resultado < 0 ? 'alert' : 'neutral',
+    },
+  ]
+}
+
+/* ------------------------- Evolução mensal --------------------------- */
+
+function buildEvolucao(data: DashboardData): { serie: MonthPoint[]; anterior: MonthPoint[] } {
+  const now = new Date()
+  const months: { label: string; y: number; m: number }[] = []
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+    months.push({ label: MONTHS_SHORT[d.getMonth()], y: d.getFullYear(), m: d.getMonth() })
+  }
+  const totalOf = (y: number, m: number) =>
+    data.transactions
+      .filter((t) => {
+        if (t.type !== 'receita') return false
+        const d = t.date ? new Date(t.date) : null
+        return d && d.getFullYear() === y && d.getMonth() === m
+      })
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0)
+
+  const serie = months.map(({ label, y, m }) => ({ label, total: totalOf(y, m) }))
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+  const anterior = [
+    {
+      label: MONTHS_SHORT[prev.getMonth()],
+      total: totalOf(prev.getFullYear(), prev.getMonth()),
+    },
+  ]
+  return { serie, anterior }
+}
+
+/* --------------------------- Agenda do dia --------------------------- */
+
+function AgendaHoje({ appointments }: { appointments: AppointmentRecord[] }) {
+  const hoje = isoDate(new Date())
+  const doDia = appointments
+    .filter((a) => a.date === hoje)
+    .sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+
+  return (
+    <Card className="card-warm">
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="text-base font-semibold text-ink flex items-center gap-2">
+          <CalendarDays className="w-4 h-4 text-champagne" />
+          Agenda de hoje
+        </CardTitle>
+        <Link
+          to="/agenda"
+          className="inline-flex items-center gap-1 text-xs font-medium text-petro hover:underline"
+        >
+          Agenda completa <ChevronRight className="w-3.5 h-3.5" />
+        </Link>
+      </CardHeader>
+      <CardContent>
+        {doDia.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-surface-border bg-surface-page/60 px-4 py-8 text-center">
+            <p className="text-sm font-medium text-ink">Nenhum atendimento hoje</p>
+            <p className="text-xs text-ink-soft mt-1">
+              Os atendimentos agendados para hoje aparecem aqui.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-surface-border">
+            {doDia.slice(0, 6).map((a) => (
+              <li key={a.id} className="flex items-center gap-3 py-2.5">
+                <span className="w-14 shrink-0 text-sm font-semibold text-petro tabular-nums">
+                  {a.time ? formatTimeBR(a.time) : '—'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ink truncate">
+                    {a.patient_name || a.title || 'Atendimento'}
+                  </p>
+                  {a.professional_name && (
+                    <p className="text-xs text-ink-soft truncate">{a.professional_name}</p>
+                  )}
+                </div>
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                    statusTone(a.status),
+                  )}
+                >
+                  {STATUS_LABELS[a.status as keyof typeof STATUS_LABELS] || a.status || '—'}
+                </span>
+              </li>
+            ))}
+            {doDia.length > 6 && (
+              <li className="pt-2.5 text-center">
+                <Link to="/agenda" className="text-xs font-medium text-petro hover:underline">
+                  + {doDia.length - 6} atendimento(s) na agenda completa
+                </Link>
+              </li>
+            )}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/* --------------------------- Metas do mês ---------------------------- */
+
+function MetasMes({ goals }: { goals: GoalRecord[] }) {
+  const navigate = useNavigate()
+  const now = new Date()
+  const m = now.getMonth()
+  const y = now.getFullYear()
+
+  const ativa =
+    goals.find((g) => {
+      const period = (g as { period?: string }).period
+      return period && period.startsWith(`${y}-${String(m + 1).padStart(2, '0')}`)
+    }) || null
+
+  const meta = ativa ? Number((ativa as { target?: number }).target) || 0 : 0
+  const pct = meta > 0 ? Math.min(100, Math.round((realizadoMes / meta) * 100)) : 0
+
+  return (
+    <Card className="card-warm">
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="text-base font-semibold text-ink flex items-center gap-2">
+          <Target className="w-4 h-4 text-champagne" />
+          Meta do mês
+        </CardTitle>
+        <button
+          type="button"
+          onClick={() => navigate('/metas')}
+          className="inline-flex items-center gap-1 text-xs font-medium text-petro hover:underline"
+        >
+          Ver detalhes <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </CardHeader>
+      <CardContent>
+        {!ativa ? (
+          <div className="rounded-lg border border-dashed border-surface-border bg-surface-page/60 px-4 py-6 text-center">
+            <p className="text-sm font-medium text-ink">Nenhuma meta cadastrada para este mês</p>
+            <button
+              type="button"
+              onClick={() => navigate('/metas')}
+              className="mt-2 text-xs font-medium text-petro hover:underline"
+            >
+              Cadastrar meta em Metas
+            </button>
+          </div>
+        ) : (
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-2xl font-bold text-ink tabular-nums">{fmtBRL(realizadoMes)}</p>
+              <p className="text-xs text-ink-soft tabular-nums">de {fmtBRL(meta)}</p>
+            </div>
+            <div
+              className="mt-3 h-2.5 rounded-full bg-surface-page border border-surface-border overflow-hidden"
+              role="progressbar"
+              aria-valuenow={pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`Progresso da meta do mês: ${pct}%`}
+            >
+              <div
+                className={cn(
+                  'h-full rounded-full transition-all',
+                  pct >= 100 ? 'bg-success' : 'bg-petro',
+                )}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-xs text-ink-soft tabular-nums">{pct}% da meta realizada</p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/* --------------------------- Resumo oper. ---------------------------- */
+
+function ResumoOperacional({ data }: { data: DashboardData }) {
+  const hoje = isoDate(new Date())
+  const now = new Date()
+  const m = now.getMonth()
+  const y = now.getFullYear()
+  const inMonth = (iso?: string) => {
+    if (!iso) return false
+    const d = new Date(iso)
+    return d.getFullYear() === y && d.getMonth() === m
+  }
+
+  const consultasHoje = data.appointments.filter((a) => a.date === hoje).length
+  const leadsAtivos = data.leads.filter(
+    (l) => !['ganho', 'perdido'].includes((l.status || '').toLowerCase()),
+  ).length
+  const despesasPeriodo = data.transactions
+    .filter((t) => t.type === 'despesa' && inMonth(t.date ?? t.created))
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0)
+  const canceladosMes = data.appointments.filter(
+    (a) =>
+      inMonth(a.date) &&
+      ['cancelado', 'canceled', 'cancelled'].includes((a.status || '').toLowerCase()),
+  ).length
+
+  const itens = [
+    { label: 'Consultas hoje', value: String(consultasHoje), icon: CalendarDays },
+    { label: 'Leads ativos', value: String(leadsAtivos), icon: Users },
+    { label: 'Despesas do mês', value: fmtBRL(despesasPeriodo), icon: Receipt },
+    { label: 'Cancelamentos no mês', value: String(canceladosMes), icon: ArrowDownRight },
   ]
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white p-6 rounded-2xl border border-[#EDE3D8] shadow-subtle">
-        <h2 className="font-serif-title text-2xl font-bold text-[#2D1B14]">
-          Olá, {user?.name || 'Profissional'} 👋
-        </h2>
-        <p className="text-xs text-[#6B4F42] mt-1">
-          Metodologia LFG: Lucratividade + Foco + Gestão em um único painel.
-        </p>
-        <div className="flex flex-wrap gap-2 mt-4">
-          <Button
-            size="sm"
-            className="btn-terracotta-gold text-xs font-semibold"
-            onClick={() => setNewPatientOpen(true)}
-          >
-            <UserPlus className="w-4 h-4 mr-1" /> Novo Paciente
+    <Card className="card-warm">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base font-semibold text-ink flex items-center gap-2">
+          <ListTodo className="w-4 h-4 text-champagne" />
+          Resumo operacional
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid grid-cols-2 gap-3">
+          {itens.map(({ label, value, icon: Icon }) => (
+            <div
+              key={label}
+              className="rounded-lg border border-surface-border bg-surface-page/50 px-3 py-2.5"
+            >
+              <dt className="flex items-center gap-1.5 text-[11px] font-medium text-ink-soft">
+                <Icon className="w-3.5 h-3.5" /> {label}
+              </dt>
+              <dd className="mt-0.5 text-lg font-bold text-ink tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ------------------------------ Página ------------------------------- */
+
+export default function Index() {
+  const { user } = useAuth()
+  const { data, error } = useDashboardData()
+
+  const saudacao = useMemo(() => {
+    const h = new Date().getHours()
+    if (h < 12) return 'Bom dia'
+    if (h < 18) return 'Boa tarde'
+    return 'Boa noite'
+  }, [])
+
+  const primeiroNome = (user?.name || '').trim().split(/\s+/)[0] || 'Profissional'
+
+  const indicadores = data ? buildIndicadores(data) : []
+  const { serie } = data
+    ? buildEvolucao(data)
+    : { serie: [] as MonthPoint[], anterior: [] as MonthPoint[] }
+  const temDadosSerie = serie.some((p) => p.total > 0)
+
+  return (
+    <div className="space-y-6 max-w-[1400px]">
+      {/* Saudação discreta */}
+      <header>
+        <h1 className="text-xl font-semibold text-ink">
+          {saudacao}, {primeiroNome}
+        </h1>
+        <p className="text-sm text-ink-soft mt-0.5">Aqui está o resumo da clínica hoje.</p>
+      </header>
+
+      {error && (
+        <div
+          role="status"
+          className="rounded-lg border border-alert/30 bg-alert/5 px-4 py-3 text-sm text-alert"
+        >
+          Não foi possível carregar os indicadores: {error}
+        </div>
+      )}
+
+      {/* A) Ações rápidas */}
+      <section aria-label="Ações rápidas">
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" className="bg-petro hover:bg-petro-hover text-white">
+            <Link to="/agenda">
+              <CalendarPlus className="w-4 h-4 mr-1.5" /> Novo agendamento
+            </Link>
           </Button>
           <Button
+            asChild
             size="sm"
             variant="outline"
-            className="text-xs text-[#C66B4D] border-[#EDE3D8]"
-            onClick={() => navigate('/pacientes')}
+            className="border-petro/30 text-petro hover:bg-petro-tint"
           >
-            <Users className="w-4 h-4 mr-1" /> Pacientes
+            <Link to="/pacientes?new=1">
+              <UserPlus className="w-4 h-4 mr-1.5" /> Novo paciente
+            </Link>
           </Button>
           <Button
+            asChild
             size="sm"
             variant="outline"
-            className="text-xs text-[#C66B4D] border-[#EDE3D8]"
-            onClick={() => navigate('/agenda')}
+            className="border-petro/30 text-petro hover:bg-petro-tint"
           >
-            <Calendar className="w-4 h-4 mr-1" /> Agenda
+            <Link to="/pacientes?tab=planejamento">
+              <FilePlus2 className="w-4 h-4 mr-1.5" /> Novo planejamento
+            </Link>
+          </Button>
+          <Button asChild size="sm" className="bg-champagne hover:bg-champagne-soft text-petro">
+            <Link to="/connect">
+              <Sparkles className="w-4 h-4 mr-1.5" /> LFG Connect AI
+            </Link>
           </Button>
         </div>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((s) => (
-          <Card key={s.label} className="card-warm border-t-4" style={{ borderTopColor: s.color }}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs font-semibold text-[#6B4F42] uppercase">
-                {s.label}
-              </CardTitle>
-              <s.icon className="w-4 h-4" style={{ color: s.color }} />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold text-[#2D1B14]">{s.value}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {/* B) Indicadores gerenciais */}
+      <section aria-label="Indicadores gerenciais">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {!data && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[110px] rounded-lg" />)}
+          {data &&
+            indicadores.map((ind) => (
+              <Card key={ind.key} className="card-warm">
+                <CardContent className="pt-4 pb-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-ink-soft">{ind.label}</p>
+                    <ind.icon className="w-4 h-4 text-champagne" aria-hidden="true" />
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-1.5 text-2xl font-bold tabular-nums',
+                      ind.tone === 'success' && 'text-success',
+                      ind.tone === 'alert' && 'text-alert',
+                      (ind.tone === 'neutral' || !ind.tone) && 'text-ink',
+                    )}
+                  >
+                    {ind.value}
+                  </p>
+                  {ind.hint && <p className="mt-1 text-[11px] text-ink-soft">{ind.hint}</p>}
+                </CardContent>
+              </Card>
+            ))}
+        </div>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="card-warm lg:col-span-2">
-          <CardHeader className="border-b border-[#EDE3D8] pb-3">
-            <CardTitle className="font-serif-title text-base text-[#2D1B14]">
-              Tendência de Faturamento (6 meses)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <ChartContainer config={chartConfig} className="h-[260px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="hsl(15 52% 54%)" stopOpacity={0.4} />
-                      <stop offset="100%" stopColor="hsl(15 52% 54%)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#EDE3D8" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#6B4F42" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="#6B4F42" />
-                  <Area
-                    type="monotone"
-                    dataKey="receita"
-                    stroke="hsl(15 52% 54%)"
-                    fill="url(#revGrad)"
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </ChartContainer>
-          </CardContent>
-        </Card>
-
+      {/* C + D) Evolução do faturamento + Metas */}
+      <section
+        aria-label="Evolução do faturamento e metas"
+        className="grid grid-cols-1 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-4"
+      >
         <Card className="card-warm">
-          <CardHeader className="border-b border-[#EDE3D8] pb-3">
-            <CardTitle className="font-serif-title text-base text-[#2D1B14]">
-              Metas do Mês
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base font-semibold text-ink">
+              Evolução do faturamento
             </CardTitle>
+            <p className="text-xs text-ink-soft">Receitas dos últimos 6 meses</p>
           </CardHeader>
-          <CardContent className="pt-4 space-y-4">
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-[#2D1B14] mb-1">
-                <span>Progresso da Meta</span>
-                <span className="text-[#C66B4D]">{goalProgress}%</span>
+          <CardContent>
+            {!data ? (
+              <Skeleton className="h-[240px] rounded-lg" />
+            ) : !temDadosSerie ? (
+              <div className="h-[240px] rounded-lg border border-dashed border-surface-border bg-surface-page/60 flex items-center justify-center px-4 text-center">
+                <p className="text-sm text-ink-soft">
+                  Sem receitas registradas nos últimos 6 meses.
+                </p>
               </div>
-              <div className="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-[#C66B4D] to-[#D4AF37] transition-all"
-                  style={{ width: `${Math.min(goalProgress, 100)}%` }}
-                />
+            ) : (
+              <div className="h-[240px] motion-reduce:*:transition-none">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={serie} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8E7" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tickLine={false}
+                      axisLine={{ stroke: '#E2E8E7' }}
+                      tick={{ fontSize: 11, fill: '#5A6B75' }}
+                    />
+                    <YAxis
+                      tickFormatter={fmtBRLAxis}
+                      tickLine={false}
+                      axisLine={false}
+                      width={78}
+                      tick={{ fontSize: 11, fill: '#5A6B75' }}
+                    />
+                    <Tooltip
+                      formatter={(v) => [fmtBRL(Number(v)), 'Faturamento']}
+                      labelFormatter={(l) => `Mês: ${l}`}
+                      contentStyle={{
+                        borderRadius: 8,
+                        border: '1px solid #E2E8E7',
+                        fontSize: 12,
+                        boxShadow: '0 4px 14px rgba(23,61,59,0.10)',
+                      }}
+                    />
+                    <Bar dataKey="total" fill="#173D3B" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-              <p className="text-[11px] text-[#6B4F42] mt-1">
-                R$ {revenue.toLocaleString('pt-BR')} / R$ {goalTarget.toLocaleString('pt-BR')}
-              </p>
-            </div>
-            <div className="pt-2 border-t border-[#EDE3D8]">
-              <p className="text-xs text-[#6B4F42]">
-                Leads ativos: <strong className="text-[#2D1B14]">{leads.length}</strong>
-              </p>
-              <p className="text-xs text-[#6B4F42]">
-                Consultas hoje:{' '}
-                <strong className="text-[#2D1B14]">
-                  {
-                    appointments.filter((a) => a.date === new Date().toISOString().slice(0, 10))
-                      .length
-                  }
-                </strong>
-              </p>
-              <p className="text-xs text-[#6B4F42]">
-                Despesas:{' '}
-                <strong className="text-[#C66B4D]">R$ {expenses.toLocaleString('pt-BR')}</strong>
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full text-xs"
-              onClick={() => navigate('/metas')}
-            >
-              Ver detalhes <ChevronRight className="w-3.5 h-3.5 ml-1" />
-            </Button>
+            )}
           </CardContent>
         </Card>
-      </div>
+        {data && <MetasMes goals={data.goals} />}
+      </section>
 
-      <Card className="card-warm border-[#D4AF37]/50 bg-gradient-to-br from-white to-[#FBF3DC]/30">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardTitle className="font-serif-title text-lg text-[#2D1B14] flex items-center gap-2">
-            <Brain className="w-5 h-5 text-[#D4AF37]" /> LFG Intelligence — Análise & Recomendações
-          </CardTitle>
-          <Button
-            size="sm"
-            onClick={handleAi}
-            disabled={reportLoading}
-            className="btn-terracotta-gold text-xs"
-          >
-            {reportLoading ? 'Analisando...' : 'Gerar Análise IA'}
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {aiReport ? (
-            <div className="p-4 bg-white border border-[#EDE3D8] rounded-xl text-xs text-[#2D1B14] whitespace-pre-wrap leading-relaxed">
-              {aiReport}
-            </div>
-          ) : (
-            <p className="text-xs text-[#6B4F42] italic py-3">
-              Gere uma análise de gargalos, oportunidades e recomendações práticas com IA.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      <PatientFormDialog
-        open={newPatientOpen}
-        onOpenChange={setNewPatientOpen}
-        onSaved={() => navigate('/pacientes')}
-      />
+      {/* E + F) Agenda do dia + Resumo operacional */}
+      <section
+        aria-label="Agenda do dia e resumo operacional"
+        className="grid grid-cols-1 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-4"
+      >
+        {data && <AgendaHoje appointments={data.appointments} />}
+        {data && <ResumoOperacional data={data} />}
+      </section>
     </div>
   )
 }
