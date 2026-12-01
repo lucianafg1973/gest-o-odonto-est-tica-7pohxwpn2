@@ -243,6 +243,8 @@ export interface ConnectScheduleConfigRecord {
   block_start?: string | null
   block_end?: string | null
   block_reason?: string
+  /** Início da vigência das janelas semanais (Fase 2C.1, 'YYYY-MM-DD'). */
+  effective_from?: string
   created: string
   updated: string
 }

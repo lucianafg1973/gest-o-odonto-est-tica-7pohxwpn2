@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T01:01:08.820Z",
+  "generatedAt": "2026-12-01T01:06:57.682Z",
   "collections": [
     {
       "name": "users",
@@ -40,6 +40,12 @@
         },
         {
           "name": "role",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "clinic",
           "type": "text",
           "required": false,
           "system": false
@@ -3033,11 +3039,11 @@
       "name": "connect_schedule_config",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != \"\""
+        "list": "@request.auth.id != '' && @request.auth.clinic = clinic && (@request.auth.role = 'admin' || @request.auth.id != '')",
+        "view": "@request.auth.id != '' && @request.auth.clinic = clinic && (@request.auth.role = 'admin' || @request.auth.id != '')",
+        "create": "@request.auth.id != '' && @request.auth.clinic = clinic && @request.auth.role = 'admin'",
+        "update": "@request.auth.id != '' && @request.auth.clinic = clinic",
+        "delete": "@request.auth.id != '' && @request.auth.clinic = clinic"
       },
       "fields": [
         {

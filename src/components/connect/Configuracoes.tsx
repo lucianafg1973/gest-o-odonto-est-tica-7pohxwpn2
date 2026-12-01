@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Save, Image as ImageIcon, Trash2 } from 'lucide-react'
+import { useAuth } from '@/hooks/use-auth'
+import { DisponibilidadeSection } from '@/components/connect/DisponibilidadeSection'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -31,6 +33,13 @@ async function patchSettings(data: Partial<ConnectSettingsRecord>) {
 
 export function Configuracoes() {
   const { toast } = useToast()
+  const { user } = useAuth()
+
+  /** Papel do usuário logado: admin gerencia todos; vinculado a professionals
+   * edita apenas a própria disponibilidade ("Meus horários"). */
+  const papel: 'admin' | 'profissional' =
+    String(user?.role || '') === 'admin' ? 'admin' : 'profissional'
+  const vinculado = !!(user?.id && String(user?.role || '') !== 'admin')
   const [s, setS] = useState<ConnectSettingsRecord | null>(null)
   const [assistantName, setAssistantName] = useState('')
   const [greeting, setGreeting] = useState('')
@@ -102,9 +111,13 @@ export function Configuracoes() {
       <header>
         <h2 className="text-xl font-serif-title font-bold text-[#49392F]">Configurações</h2>
         <p className="text-sm text-[#49392F]/70">
-          Apresentação da Geovanna, pausa geral e logomarca do Connect.
+          Apresentação da Geovanna, pausa geral, logomarca do Connect
+          {vinculado ? ' e seus horários de atendimento' : ' e disponibilidade da equipe'}.
         </p>
       </header>
+
+      {/* FASE 2C.1 — Disponibilidade individual dos profissionais */}
+      <DisponibilidadeSection papel={papel} />
 
       {/* Pausa geral */}
       <Card className="bg-white border-[#D8C4AA]">

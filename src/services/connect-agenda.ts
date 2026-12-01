@@ -142,6 +142,9 @@ export async function getAgendaLivre(opts: {
       if (Number(c.weekday) !== wd) continue
       if (c.active === false) continue // linha de exceção, não expediente
       if (!c.start_time || !c.end_time) continue
+      // vigência (2C.1): janelas só valem a partir de effective_from
+      const ef = String(c.effective_from || '').slice(0, 10)
+      if (ef && ef > iso) continue
       const ini = toMin(c.start_time)
       const fim = toMin(c.end_time)
       let partes: SlotLivre[] = [{ start: toHHMM(ini), end: toHHMM(fim) }]
