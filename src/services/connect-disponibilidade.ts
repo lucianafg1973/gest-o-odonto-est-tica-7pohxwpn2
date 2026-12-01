@@ -101,9 +101,15 @@ export interface SaveDisponibilidadeResult {
 }
 
 /**
- * Salva a semana inteira de UM profissional: apaga as linhas antigas e grava
- * as novas (uma por período/dia). Antes de gravar, REPORTA os conflitos com
- * consultas já agendadas — sem cancelar nem remarcar nada.
+ * Salva a semana inteira de UM profissional: grava as novas janelas e APÓS
+ * sucesso apaga as antigas (uma linha por período/dia). Antes de gravar,
+ * REPORTA os conflitos com consultas já agendadas — sem cancelar nem
+ * remarcar nada.
+ *
+ * A ordem GRAVA → APAGA é intencional: se alguma gravação falhar (ex. campo
+ * obrigatório faltando), a configuração antiga continua intacta. O campo
+ * `unit` é OBRIGATÓRIO na coleção — preserva o valor já usado pelo
+ * profissional e cai para 'Matriz' quando não há linha anterior.
  */
 export async function salvarDisponibilidadeProfissional(
   professionalId: string,
@@ -114,30 +120,54 @@ export async function salvarDisponibilidadeProfissional(
   const appts = await listarAgendamentos(professionalId, clinic)
   const conflitos = detectarConflitos(semana, appts)
 
-  // 1) remove as linhas antigas (apenas as da mesma vigência — preserva histórico)
+  const col = pb.collection('connect_schedule_config')
+  const unit =
+    atuais
+      .map((l) => String((l as unknown as Record<string, unknown>).unit || '').trim())
+      .find(Boolean) || 'Matriz'
+
+  // 1) grava as novas janelas; se algo falhar, nada antigo foi perdido
+  const criadas: string[] = []
+  try {
+    for (const wd of Object.keys(semana.dias).map(Number)) {
+      for (const j of semana.dias[wd] || []) {
+        const rec = await col.create({
+          clinic,
+          professional: professionalId,
+          weekday: wd,
+          start_time: j.start_time,
+          end_time: j.end_time,
+          lunch_start: j.lunch_start || '',
+          lunch_end: j.lunch_end || '',
+          active: true,
+          effective_from: semana.effective_from,
+          timezone: 'America/Sao_Paulo',
+          unit,
+        } as unknown as Record<string, unknown>)
+        criadas.push(String((rec as unknown as { id?: string }).id || ''))
+      }
+    }
+  } catch (err) {
+    // não deixa linhas parcialmente criadas acumularem
+    for (const id of criadas) {
+      try {
+        await col.delete(id)
+      } catch (_) {
+        /* ignora — melhor esforço */
+      }
+    }
+    throw err
+  }
+
+  // 2) remove as linhas antigas (apenas as da mesma vigência — preserva histórico)
   for (const l of atuais) {
     const ef = String(l.effective_from || '').slice(0, 10)
     if (ef && ef !== semana.effective_from) continue
     if (String(l.block_start || '') && String(l.block_end || '')) continue // bloqueio, não mexe
-    await pb.collection('connect_schedule_config').delete(l.id)
-  }
-
-  // 2) grava as novas janelas
-  const col = pb.collection('connect_schedule_config')
-  for (const wd of Object.keys(semana.dias).map(Number)) {
-    for (const j of semana.dias[wd] || []) {
-      await col.create({
-        clinic,
-        professional: professionalId,
-        weekday: wd,
-        start_time: j.start_time,
-        end_time: j.end_time,
-        lunch_start: j.lunch_start || '',
-        lunch_end: j.lunch_end || '',
-        active: true,
-        effective_from: semana.effective_from,
-        timezone: 'America/Sao_Paulo',
-      } as unknown as Record<string, unknown>)
+    try {
+      await col.delete(l.id)
+    } catch (_) {
+      /* linha antiga já removida em tentativa anterior — segue */
     }
   }
   return { ok: true, conflitos }
