@@ -9,6 +9,8 @@ import {
 import { getFinancialTransactions } from '@/services/financial'
 import { Plus, Trash2, UserCog, Percent } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/hooks/use-auth'
+import { EquipeHorariosSection } from '@/components/equipe/EquipeHorariosSection'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
@@ -23,12 +25,13 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { toast } from '@/hooks/use-toast'
 
 export default function Equipe() {
+  const { user } = useAuth()
   const [professionals, setProfessionals] = useState<ProfessionalRecord[]>([])
   const [transactions, setTransactions] = useState<any[]>([])
   const [openModal, setOpenModal] = useState(false)
-  const [name, setName] = useState(''),
-    [specialty, setSpecialty] = useState(''),
-    [commission, setCommission] = useState('')
+  const [name, setName] = useState('')
+  const [specialty, setSpecialty] = useState('')
+  const [commission, setCommission] = useState('')
 
   const loadData = async () => {
     setProfessionals(await getProfessionals())
@@ -136,6 +139,8 @@ export default function Equipe() {
           </Card>
         ))}
       </div>
+
+      {user ? <EquipeHorariosSection user={user} /> : null}
 
       <Dialog open={openModal} onOpenChange={setOpenModal}>
         <DialogContent className="max-w-md bg-white border-[#EDE3D8]">

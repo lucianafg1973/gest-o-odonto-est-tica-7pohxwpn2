@@ -55,15 +55,23 @@ function janelasVazias(): Record<number, JanelaDia[]> {
 interface Props {
   /** Perfil do usuário logado: 'admin' gerencia todos; 'profissional' só o próprio. */
   papel: 'admin' | 'profissional'
+  /** Pré-seleciona (e trava) o profissional — usado pelo diálogo da aba Equipe. */
+  initialProfessionalId?: string
+  /** Somente leitura forçada (cartão de profissional sem permissão de edição). */
+  readOnlyOverride?: { id: string; name: string } | null
 }
 
-export function DisponibilidadeSection({ papel }: Props) {
+export function DisponibilidadeSection({
+  papel,
+  initialProfessionalId,
+  readOnlyOverride = null,
+}: Props) {
   const { toast } = useToast()
   const { user } = useAuth()
   const [loading, setLoading] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [profissionais, setProfissionais] = useState<ProfessionalRecord[]>([])
-  const [selecionado, setSelecionado] = useState<string>('')
+  const [selecionado, setSelecionado] = useState<string>(initialProfessionalId || '')
   const [dias, setDias] = useState<Record<number, JanelaDia[]>>(janelasVazias())
   const [effectiveFrom, setEffectiveFrom] = useState<string>(hojeISO())
   const [conflitos, setConflitos] = useState<ConsultaConflitante[] | null>(null)
@@ -77,15 +85,16 @@ export function DisponibilidadeSection({ papel }: Props) {
     } catch {
       lista = []
     }
-    if (papel === 'profissional' && user?.id) {
+    if (papel === 'profissional' && !readOnlyOverride && user?.id) {
       lista = lista.filter(
         (p) => String((p as unknown as Record<string, unknown>).user || '') === String(user.id),
       )
     }
     setProfissionais(lista)
-    if (papel === 'profissional') setSelecionado(lista[0]?.id || '')
+    if (papel === 'profissional' && !initialProfessionalId && !readOnlyOverride)
+      setSelecionado(lista[0]?.id || '')
     return lista
-  }, [papel, user?.id])
+  }, [papel, user?.id, initialProfessionalId, readOnlyOverride])
 
   const carregarSemana = useCallback(
     async (professionalId: string) => {
@@ -116,7 +125,8 @@ export function DisponibilidadeSection({ papel }: Props) {
       setLoading(true)
       const lista = await carregarProfissionais()
       if (!vivo) return
-      if (lista.length) await carregarSemana(lista[0].id)
+      const alvo = initialProfessionalId || (lista.length ? lista[0].id : '')
+      if (alvo) await carregarSemana(alvo)
       setCarregados(true)
       setLoading(false)
     })()
@@ -124,7 +134,7 @@ export function DisponibilidadeSection({ papel }: Props) {
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [papel])
+  }, [papel, initialProfessionalId])
 
   /* ---------------- edição ---------------- */
   const setJanelas = (wd: number, proximas: JanelaDia[]) =>
@@ -145,7 +155,7 @@ export function DisponibilidadeSection({ papel }: Props) {
     )
 
   const copiarDia = (origem: number) => {
-    const janelas = dias[origem] || []
+    const janelas = readOnlyOverride ? [] : dias[origem] || []
     if (!janelas.length) {
       toast({ title: 'O dia de origem não tem períodos para copiar' })
       return
@@ -161,7 +171,7 @@ export function DisponibilidadeSection({ papel }: Props) {
 
   /* ---------------- salvar ---------------- */
   const salvar = async () => {
-    if (!selecionado) return
+    if (!selecionado || soLeitura) return
     setSalvando(true)
     try {
       const semana: DisponibilidadeSemana = {
@@ -195,7 +205,7 @@ export function DisponibilidadeSection({ papel }: Props) {
     )
   }
 
-  if (papel === 'profissional' && !profissionais.length) {
+  if (papel === 'profissional' && !profissionais.length && !readOnlyOverride) {
     return (
       <Card className="border-[#D8C4AA] bg-white">
         <CardContent className="p-4 text-sm text-[#49392F]/70">
@@ -206,7 +216,7 @@ export function DisponibilidadeSection({ papel }: Props) {
     )
   }
 
-  if (papel === 'admin' && !profissionais.length) {
+  if (papel === 'admin' && !profissionais.length && !readOnlyOverride) {
     return (
       <Card className="border-[#D8C4AA] bg-white">
         <CardContent className="p-4 text-sm text-[#49392F]/70">
@@ -216,7 +226,11 @@ export function DisponibilidadeSection({ papel }: Props) {
     )
   }
 
-  const nomeSelecionado = profissionais.find((p) => p.id === selecionado)?.name || 'Profissional'
+  const nomeSelecionado =
+    (readOnlyOverride && readOnlyOverride.id === selecionado && readOnlyOverride.name) ||
+    profissionais.find((p) => p.id === selecionado)?.name ||
+    'Profissional'
+  const soLeitura = !!readOnlyOverride && readOnlyOverride.id === selecionado
 
   return (
     <Card className="border-[#D8C4AA] bg-white">
@@ -225,17 +239,23 @@ export function DisponibilidadeSection({ papel }: Props) {
           <CalendarClock className="h-5 w-5 text-[#B3925B]" />
           <div>
             <p className="font-semibold text-[#49392F]">
-              {papel === 'admin' ? 'Disponibilidade profissional' : 'Meus horários'}
+              {soLeitura
+                ? `Horários — ${nomeSelecionado}`
+                : papel === 'admin'
+                  ? 'Disponibilidade profissional'
+                  : 'Meus horários'}
             </p>
             <p className="text-xs text-[#49392F]/60">
-              {papel === 'admin'
-                ? 'Horários habituais de atendimento de cada profissional da clínica.'
-                : 'Configure os seus horários habituais de atendimento.'}
+              {soLeitura
+                ? 'Somente leitura — apenas o próprio profissional ou um administrador pode editar.'
+                : papel === 'admin'
+                  ? 'Horários habituais de atendimento de cada profissional da clínica.'
+                  : 'Configure os seus horários habituais de atendimento.'}
             </p>
           </div>
         </div>
 
-        {papel === 'admin' && (
+        {papel === 'admin' && !soLeitura && (
           <div className="grid gap-1.5">
             <Label htmlFor="disp-prof">Profissional</Label>
             <select
@@ -319,6 +339,7 @@ export function DisponibilidadeSection({ papel }: Props) {
                           id={`disp-${wd}-${idx}-ini`}
                           type="time"
                           value={j.start_time}
+                          disabled={soLeitura}
                           onChange={(e) => atualizarJanela(wd, idx, { start_time: e.target.value })}
                           className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
                         />
@@ -331,6 +352,7 @@ export function DisponibilidadeSection({ papel }: Props) {
                           id={`disp-${wd}-${idx}-fim`}
                           type="time"
                           value={j.end_time}
+                          disabled={soLeitura}
                           onChange={(e) => atualizarJanela(wd, idx, { end_time: e.target.value })}
                           className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
                         />
@@ -343,6 +365,7 @@ export function DisponibilidadeSection({ papel }: Props) {
                           id={`disp-${wd}-${idx}-lsi`}
                           type="time"
                           value={j.lunch_start || ''}
+                          disabled={soLeitura}
                           onChange={(e) =>
                             atualizarJanela(wd, idx, { lunch_start: e.target.value })
                           }
@@ -357,19 +380,22 @@ export function DisponibilidadeSection({ papel }: Props) {
                           id={`disp-${wd}-${idx}-lse`}
                           type="time"
                           value={j.lunch_end || ''}
+                          disabled={soLeitura}
                           onChange={(e) => atualizarJanela(wd, idx, { lunch_end: e.target.value })}
                           className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
                         />
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-red-600"
-                        aria-label={`Remover período de ${WEEKDAY_LABEL[wd]}`}
-                        onClick={() => removerPeriodo(wd, idx)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {!soLeitura && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-red-600"
+                          aria-label={`Remover período de ${WEEKDAY_LABEL[wd]}`}
+                          onClick={() => removerPeriodo(wd, idx)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -397,18 +423,20 @@ export function DisponibilidadeSection({ papel }: Props) {
           </div>
         )}
 
-        <Button
-          onClick={salvar}
-          disabled={salvando || !selecionado}
-          className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
-        >
-          {salvando ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="mr-2 h-4 w-4" />
-          )}
-          {salvando ? 'Salvando…' : 'Salvar disponibilidade'}
-        </Button>
+        {!soLeitura && (
+          <Button
+            onClick={salvar}
+            disabled={salvando || !selecionado}
+            className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+          >
+            {salvando ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="mr-2 h-4 w-4" />
+            )}
+            {salvando ? 'Salvando…' : 'Salvar disponibilidade'}
+          </Button>
+        )}
       </CardContent>
     </Card>
   )
