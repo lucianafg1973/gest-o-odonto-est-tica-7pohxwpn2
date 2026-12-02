@@ -199,7 +199,7 @@ export function DisponibilidadeSection({
   /* ---------------- render ---------------- */
   if (loading && !carregados) {
     return (
-      <div className="flex items-center gap-2 justify-center py-8 text-[#49392F]/60">
+      <div className="flex items-center gap-2 justify-center py-8 text-ink-soft">
         <Loader2 className="h-5 w-5 animate-spin" /> Carregando…
       </div>
     )
@@ -207,8 +207,8 @@ export function DisponibilidadeSection({
 
   if (papel === 'profissional' && !profissionais.length && !readOnlyOverride) {
     return (
-      <Card className="border-[#D8C4AA] bg-white">
-        <CardContent className="p-4 text-sm text-[#49392F]/70">
+      <Card className="border-surface-border bg-white">
+        <CardContent className="p-4 text-sm text-ink-soft">
           Seu usuário ainda não está vinculado a um cadastro de profissional — solicite ao
           administrador da clínica para usar “Meus horários”.
         </CardContent>
@@ -218,8 +218,8 @@ export function DisponibilidadeSection({
 
   if (papel === 'admin' && !profissionais.length && !readOnlyOverride) {
     return (
-      <Card className="border-[#D8C4AA] bg-white">
-        <CardContent className="p-4 text-sm text-[#49392F]/70">
+      <Card className="border-surface-border bg-white">
+        <CardContent className="p-4 text-sm text-ink-soft">
           Nenhum profissional cadastrado na clínica.
         </CardContent>
       </Card>
@@ -233,19 +233,19 @@ export function DisponibilidadeSection({
   const soLeitura = !!readOnlyOverride && readOnlyOverride.id === selecionado
 
   return (
-    <Card className="border-[#D8C4AA] bg-white">
+    <Card className="border-surface-border bg-white shadow-subtle">
       <CardContent className="space-y-4 p-4">
         <div className="flex items-center gap-2">
-          <CalendarClock className="h-5 w-5 text-[#B3925B]" />
+          <CalendarClock className="h-5 w-5 text-champagne-dark" />
           <div>
-            <p className="font-semibold text-[#49392F]">
+            <p className="font-semibold text-ink">
               {soLeitura
                 ? `Horários — ${nomeSelecionado}`
                 : papel === 'admin'
                   ? 'Disponibilidade profissional'
                   : 'Meus horários'}
             </p>
-            <p className="text-xs text-[#49392F]/60">
+            <p className="text-xs text-ink-soft">
               {soLeitura
                 ? 'Somente leitura — apenas o próprio profissional ou um administrador pode editar.'
                 : papel === 'admin'
@@ -266,7 +266,7 @@ export function DisponibilidadeSection({
                 setConflitos(null)
                 await carregarSemana(e.target.value)
               }}
-              className="h-9 rounded-md border border-[#D8C4AA] bg-[#F5F0E7] px-3 text-sm text-[#49392F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B3925B]"
+              className="h-9 rounded-md border border-surface-border bg-surface-page px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
             >
               {profissionais.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -284,9 +284,9 @@ export function DisponibilidadeSection({
             type="date"
             value={effectiveFrom}
             onChange={(e) => setEffectiveFrom(e.target.value)}
-            className="border-[#D8C4AA] bg-[#F5F0E7]"
+            className="border-surface-border bg-surface-page"
           />
-          <p className="text-[11px] text-[#49392F]/50">
+          <p className="text-[11px] text-ink-soft/80">
             A disponibilidade passa a valer a partir desta data (dias anteriores não recebem
             horários novos).
           </p>
@@ -295,15 +295,18 @@ export function DisponibilidadeSection({
         {WEEKDAYS.map((wd) => {
           const janelas = dias[wd] || []
           return (
-            <div key={wd} className="rounded-lg border border-[#D8C4AA] bg-[#F5F0E7]/60 p-3">
+            <div
+              key={wd}
+              className="rounded-lg border border-surface-border bg-surface-page/60 p-3"
+            >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-semibold text-[#49392F]">{WEEKDAY_LABEL[wd]}</p>
+                <p className="text-sm font-semibold text-ink">{WEEKDAY_LABEL[wd]}</p>
                 <div className="flex items-center gap-1">
                   {(dias[wd] || []).length > 0 && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-[11px] text-[#49392F]/70 hover:text-[#49392F]"
+                      className="h-7 px-2 text-[11px] text-ink-soft hover:text-ink"
                       onClick={() => copiarDia(wd)}
                       aria-label={`Copiar horários de ${WEEKDAY_LABEL[wd]} para os outros dias`}
                     >
@@ -313,7 +316,7 @@ export function DisponibilidadeSection({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 text-[11px] text-[#B3925B] hover:text-[#9C7E4D]"
+                    className="h-7 px-2 text-[11px] text-champagne-dark hover:text-champagne"
                     onClick={() => adicionarPeriodo(wd)}
                     aria-label={`Adicionar período em ${WEEKDAY_LABEL[wd]}`}
                   >
@@ -323,13 +326,13 @@ export function DisponibilidadeSection({
               </div>
 
               {janelas.length === 0 ? (
-                <p className="text-xs text-[#49392F]/50 mt-1">Sem atendimento neste dia.</p>
+                <p className="text-xs text-ink-soft/80 mt-1">Sem atendimento neste dia.</p>
               ) : (
                 <div className="mt-2 space-y-2">
                   {janelas.map((j, idx) => (
                     <div
                       key={idx}
-                      className="flex flex-wrap items-end gap-2 rounded-md bg-white p-2 border border-[#D8C4AA]/70"
+                      className="flex flex-wrap items-end gap-2 rounded-md bg-white p-2 border border-surface-border"
                     >
                       <div className="grid gap-1">
                         <Label htmlFor={`disp-${wd}-${idx}-ini`} className="text-[11px]">
@@ -341,7 +344,7 @@ export function DisponibilidadeSection({
                           value={j.start_time}
                           disabled={soLeitura}
                           onChange={(e) => atualizarJanela(wd, idx, { start_time: e.target.value })}
-                          className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
+                          className="h-8 w-[104px] border-surface-border bg-surface-page"
                         />
                       </div>
                       <div className="grid gap-1">
@@ -354,7 +357,7 @@ export function DisponibilidadeSection({
                           value={j.end_time}
                           disabled={soLeitura}
                           onChange={(e) => atualizarJanela(wd, idx, { end_time: e.target.value })}
-                          className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
+                          className="h-8 w-[104px] border-surface-border bg-surface-page"
                         />
                       </div>
                       <div className="grid gap-1">
@@ -369,7 +372,7 @@ export function DisponibilidadeSection({
                           onChange={(e) =>
                             atualizarJanela(wd, idx, { lunch_start: e.target.value })
                           }
-                          className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
+                          className="h-8 w-[104px] border-surface-border bg-surface-page"
                         />
                       </div>
                       <div className="grid gap-1">
@@ -382,7 +385,7 @@ export function DisponibilidadeSection({
                           value={j.lunch_end || ''}
                           disabled={soLeitura}
                           onChange={(e) => atualizarJanela(wd, idx, { lunch_end: e.target.value })}
-                          className="h-8 w-[104px] border-[#D8C4AA] bg-[#F5F0E7]"
+                          className="h-8 w-[104px] border-surface-border bg-surface-page"
                         />
                       </div>
                       {!soLeitura && (
@@ -405,19 +408,19 @@ export function DisponibilidadeSection({
         })}
 
         {conflitos && conflitos.length > 0 && (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3" role="alert">
-            <p className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+          <div className="rounded-lg border border-warn/40 bg-warn/10 p-3" role="alert">
+            <p className="flex items-center gap-2 text-sm font-semibold text-warn">
               <AlertTriangle className="h-4 w-4" />
               Consultas afetadas pela nova disponibilidade (nenhuma foi cancelada ou movida)
             </p>
-            <ul className="mt-2 space-y-1 text-xs text-amber-800/90">
+            <ul className="mt-2 space-y-1 text-xs text-warn/90">
               {conflitos.map((c) => (
                 <li key={c.id}>
                   {fmtDataBR(c.date)} às {c.start}–{c.end} — {c.patient_name}
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-[11px] text-amber-700">
+            <p className="mt-2 text-[11px] text-warn/80">
               As consultas continuam agendadas — reorganize-as conforme necessário.
             </p>
           </div>
@@ -427,7 +430,7 @@ export function DisponibilidadeSection({
           <Button
             onClick={salvar}
             disabled={salvando || !selecionado}
-            className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+            className="bg-champagne hover:bg-champagne-dark text-white"
           >
             {salvando ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />

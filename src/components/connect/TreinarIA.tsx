@@ -52,9 +52,9 @@ import {
  * ===================================================================== */
 
 const STATUS_BADGE: Record<string, string> = {
-  rascunho: 'bg-[#D8C4AA]/40 text-[#49392F]',
-  publicado: 'bg-[#B3925B]/20 text-[#7A6136]',
-  desativado: 'bg-[#AB7056]/15 text-[#AB7056]',
+  rascunho: 'bg-surface-page text-ink-soft border border-surface-border',
+  publicado: 'bg-champagne-light text-champagne-dark',
+  desativado: 'bg-alert/10 text-alert',
 }
 
 interface Draft {
@@ -232,13 +232,13 @@ export function TreinarIA() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-serif-title font-bold text-[#49392F]">Treinar minha IA</h2>
-          <p className="text-sm text-[#49392F]/70">
+          <h2 className="text-xl font-serif-title font-bold text-petro">Treinar minha IA</h2>
+          <p className="text-sm text-ink-soft">
             Conhecimentos organizados em 15 categorias — só o <strong>publicado</strong> é usado
             pela Geovanna.
           </p>
         </div>
-        <Button onClick={openNew} className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white">
+        <Button onClick={openNew} className="bg-champagne hover:bg-champagne-dark text-white">
           <Plus className="w-4 h-4 mr-2" /> Novo conhecimento
         </Button>
       </header>
@@ -246,18 +246,18 @@ export function TreinarIA() {
       {/* Filtros */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#49392F]/40" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-soft" />
           <Input
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Buscar por título, conteúdo ou pergunta-gatilho"
-            className="pl-9 bg-white border-[#D8C4AA]"
+            className="pl-9 bg-white border-surface-border"
             aria-label="Buscar conhecimentos"
           />
         </div>
         <Select value={filtroCat} onValueChange={setFiltroCat}>
           <SelectTrigger
-            className="w-full sm:w-72 bg-white border-[#D8C4AA]"
+            className="w-full sm:w-72 bg-white border-surface-border"
             aria-label="Categoria"
           >
             <SelectValue />
@@ -275,12 +275,12 @@ export function TreinarIA() {
 
       {/* Lista */}
       {loading ? (
-        <div className="flex items-center gap-2 text-[#49392F]/60 py-8 justify-center">
+        <div className="flex items-center gap-2 text-ink-soft py-8 justify-center">
           <Loader2 className="w-5 h-5 animate-spin" /> Carregando conhecimentos…
         </div>
       ) : filtrados.length === 0 ? (
-        <Card className="border-dashed border-[#D8C4AA] bg-white/60">
-          <CardContent className="py-10 text-center text-sm text-[#49392F]/60">
+        <Card className="border-dashed border-surface-border bg-white/60">
+          <CardContent className="py-10 text-center text-sm text-ink-soft">
             Nenhum conhecimento aqui ainda. Use <strong>Novo conhecimento</strong> para criar o
             primeiro rascunho.
           </CardContent>
@@ -288,12 +288,12 @@ export function TreinarIA() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {filtrados.map((k) => (
-            <Card key={k.id} className="bg-white border-[#D8C4AA]">
+            <Card key={k.id} className="bg-white border-surface-border shadow-subtle">
               <CardContent className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="font-semibold text-[#49392F] truncate">{k.title}</p>
-                    <p className="text-[11px] text-[#AB7056]">
+                    <p className="font-semibold text-ink truncate">{k.title}</p>
+                    <p className="text-[11px] text-champagne-dark">
                       {k.category} · v{k.version || 1} · {k.scope || 'geral'}
                     </p>
                   </div>
@@ -307,12 +307,12 @@ export function TreinarIA() {
                   </span>
                 </div>
                 {k.content && (
-                  <p className="text-xs text-[#49392F]/70 line-clamp-2 whitespace-pre-line">
+                  <p className="text-xs text-ink-soft line-clamp-2 whitespace-pre-line">
                     {k.content}
                   </p>
                 )}
                 {k.trigger_questions && (
-                  <p className="text-[11px] text-[#49392F]/50 truncate">
+                  <p className="text-[11px] text-ink-soft/80 truncate">
                     <span className="font-semibold">Gatilhos:</span> {k.trigger_questions}
                   </p>
                 )}
@@ -321,7 +321,7 @@ export function TreinarIA() {
                     <Button
                       size="sm"
                       onClick={() => publish(k)}
-                      className="h-7 bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+                      className="h-7 bg-champagne hover:bg-champagne-dark text-white"
                     >
                       <Check className="w-3 h-3 mr-1" /> Publicar
                     </Button>
@@ -339,7 +339,7 @@ export function TreinarIA() {
                       size="sm"
                       variant="ghost"
                       onClick={() => unpublish(k)}
-                      className="h-7 text-[#AB7056]"
+                      className="h-7 text-alert"
                     >
                       <RotateCcw className="w-3 h-3 mr-1" /> Desativar
                     </Button>
@@ -362,9 +362,9 @@ export function TreinarIA() {
 
       {/* Dialog de edição/criação */}
       <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
-        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto bg-[#F5F0E7] border-[#D8C4AA]">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto bg-white border-surface-border">
           <DialogHeader>
-            <DialogTitle className="text-[#49392F]">
+            <DialogTitle className="text-petro">
               {draft?.id ? 'Editar conhecimento' : 'Novo conhecimento'}
             </DialogTitle>
             <DialogDescription>
@@ -381,7 +381,7 @@ export function TreinarIA() {
                   value={draft.category}
                   onValueChange={(v) => setDraft({ ...draft, category: v })}
                 >
-                  <SelectTrigger id="k-cat" className="bg-white border-[#D8C4AA]">
+                  <SelectTrigger id="k-cat" className="bg-white border-surface-border">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -400,7 +400,7 @@ export function TreinarIA() {
                   id="k-title"
                   value={draft.title}
                   onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                  className="bg-white border-[#D8C4AA]"
+                  className="bg-white border-surface-border"
                 />
               </div>
 
@@ -411,7 +411,7 @@ export function TreinarIA() {
                   value={draft.content}
                   onChange={(e) => setDraft({ ...draft, content: e.target.value })}
                   rows={5}
-                  className="bg-white border-[#D8C4AA]"
+                  className="bg-white border-surface-border"
                 />
               </div>
 
@@ -422,7 +422,7 @@ export function TreinarIA() {
                   value={draft.trigger_questions}
                   onChange={(e) => setDraft({ ...draft, trigger_questions: e.target.value })}
                   placeholder="quanto custa|tem desconto|fica em quanto"
-                  className="bg-white border-[#D8C4AA]"
+                  className="bg-white border-surface-border"
                 />
               </div>
 
@@ -433,7 +433,7 @@ export function TreinarIA() {
                   value={draft.ideal_response_example}
                   onChange={(e) => setDraft({ ...draft, ideal_response_example: e.target.value })}
                   rows={2}
-                  className="bg-white border-[#D8C4AA]"
+                  className="bg-white border-surface-border"
                 />
               </div>
 
@@ -446,7 +446,7 @@ export function TreinarIA() {
                     setDraft({ ...draft, forbidden_response_example: e.target.value })
                   }
                   rows={2}
-                  className="bg-white border-[#D8C4AA]"
+                  className="bg-white border-surface-border"
                 />
               </div>
 
@@ -457,7 +457,7 @@ export function TreinarIA() {
                     value={draft.scope}
                     onValueChange={(v) => setDraft({ ...draft, scope: v })}
                   >
-                    <SelectTrigger id="k-scope" className="bg-white border-[#D8C4AA]">
+                    <SelectTrigger id="k-scope" className="bg-white border-surface-border">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -475,15 +475,15 @@ export function TreinarIA() {
                     id="k-scope-ref"
                     value={draft.scope_ref}
                     onChange={(e) => setDraft({ ...draft, scope_ref: e.target.value })}
-                    className="bg-white border-[#D8C4AA]"
+                    className="bg-white border-surface-border"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-[#D8C4AA] bg-white p-3">
+              <div className="flex items-center justify-between rounded-xl border border-surface-border bg-white p-3">
                 <div>
                   <Label htmlFor="k-status">Publicar agora</Label>
-                  <p className="text-[11px] text-[#49392F]/60">
+                  <p className="text-[11px] text-ink-soft">
                     Desligado = salva como rascunho pendente.
                   </p>
                 </div>
@@ -505,7 +505,7 @@ export function TreinarIA() {
             <Button
               onClick={save}
               disabled={saving}
-              className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+              className="bg-champagne hover:bg-champagne-dark text-white"
             >
               {saving ? 'Salvando…' : 'Salvar'}
             </Button>
@@ -515,9 +515,9 @@ export function TreinarIA() {
 
       {/* Dialog de confirmação de nova versão */}
       <Dialog open={!!pubTarget} onOpenChange={(o) => !o && setPubTarget(null)}>
-        <DialogContent className="bg-[#F5F0E7] border-[#D8C4AA]">
+        <DialogContent className="bg-white border-surface-border">
           <DialogHeader>
-            <DialogTitle className="text-[#49392F]">Publicar conhecimento</DialogTitle>
+            <DialogTitle className="text-petro">Publicar conhecimento</DialogTitle>
             <DialogDescription>
               Confirmar publicação de "{pubTarget?.title}"? A versão anterior ficará arquivada em
               connect_knowledge_versions.
@@ -532,7 +532,7 @@ export function TreinarIA() {
                 if (pubTarget) publish(pubTarget)
                 setPubTarget(null)
               }}
-              className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+              className="bg-champagne hover:bg-champagne-dark text-white"
             >
               Publicar
             </Button>
@@ -540,7 +540,7 @@ export function TreinarIA() {
         </DialogContent>
       </Dialog>
 
-      <p className="text-[11px] text-[#49392F]/40 flex items-center gap-1">
+      <p className="text-[11px] text-ink-soft/70 flex items-center gap-1">
         <ChevronDown className="w-3 h-3" />
         {items.length} conhecimento(s) no total · v = versão · escopo = alcance do conhecimento
       </p>

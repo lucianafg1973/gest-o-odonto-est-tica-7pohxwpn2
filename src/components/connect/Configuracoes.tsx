@@ -100,7 +100,7 @@ export function Configuracoes() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-[#49392F]/60 py-8 justify-center">
+      <div className="flex items-center gap-2 text-ink-soft py-8 justify-center">
         <Loader2 className="w-5 h-5 animate-spin" /> Carregando…
       </div>
     )
@@ -109,8 +109,7 @@ export function Configuracoes() {
   return (
     <div className="space-y-6 max-w-2xl">
       <header>
-        <h2 className="text-xl font-serif-title font-bold text-[#49392F]">Configurações</h2>
-        <p className="text-sm text-[#49392F]/70">
+        <p className="text-sm text-ink-soft">
           Apresentação da Geovanna, pausa geral, logomarca do Connect
           {vinculado ? ' e seus horários de atendimento' : ' e disponibilidade da equipe'}.
         </p>
@@ -120,11 +119,11 @@ export function Configuracoes() {
       <DisponibilidadeSection papel={papel} />
 
       {/* Pausa geral */}
-      <Card className="bg-white border-[#D8C4AA]">
+      <Card className="bg-white border-surface-border shadow-subtle">
         <CardContent className="p-4 flex items-center justify-between gap-4">
           <div>
-            <p className="font-semibold text-[#49392F]">Pausa geral da IA</p>
-            <p className="text-xs text-[#49392F]/60">
+            <p className="font-semibold text-petro">Pausa geral da IA</p>
+            <p className="text-xs text-ink-soft">
               Quando ativa, a Geovanna não responde a nenhum contato (o cliente recebe a orientação
               de transferência humana).
             </p>
@@ -150,16 +149,16 @@ export function Configuracoes() {
       </Card>
 
       {/* Apresentação */}
-      <Card className="bg-white border-[#D8C4AA]">
+      <Card className="bg-white border-surface-border shadow-subtle">
         <CardContent className="p-4 space-y-4">
-          <p className="font-semibold text-[#49392F]">Apresentação padrão</p>
+          <p className="font-semibold text-petro">Apresentação padrão</p>
           <div className="grid gap-1.5">
             <Label htmlFor="cfg-nome">Nome da assistente</Label>
             <Input
               id="cfg-nome"
               value={assistantName}
               onChange={(e) => setAssistantName(e.target.value)}
-              className="bg-[#F5F0E7] border-[#D8C4AA]"
+              className="bg-white border-surface-border focus-visible:ring-champagne"
             />
           </div>
           <div className="grid gap-1.5">
@@ -169,9 +168,9 @@ export function Configuracoes() {
               value={greeting}
               onChange={(e) => setGreeting(e.target.value)}
               rows={3}
-              className="bg-[#F5F0E7] border-[#D8C4AA]"
+              className="bg-white border-surface-border focus-visible:ring-champagne"
             />
-            <p className="text-[11px] text-[#49392F]/50">
+            <p className="text-[11px] text-ink-soft/80">
               Sugestão: "Olá, sou a Geovanna, assistente da Dra. Luciana Granja e para que eu possa
               conduzir o seu atendimento de forma personalizada, por gentileza, me informe seu nome
               que já respondo a sua pergunta."
@@ -181,10 +180,10 @@ export function Configuracoes() {
       </Card>
 
       {/* Modelo de IA do agente (tier) */}
-      <Card className="bg-white border-[#D8C4AA]">
+      <Card className="bg-white border-surface-border shadow-subtle">
         <CardContent className="p-4 space-y-3">
-          <p className="font-semibold text-[#49392F]">Modelo de IA da Geovanna</p>
-          <p className="text-xs text-[#49392F]/60">
+          <p className="font-semibold text-petro">Modelo de IA da Geovanna</p>
+          <p className="text-xs text-ink-soft">
             Vale para o Simulador e para o atendimento real (é o mesmo agente). Após salvar, o novo
             modelo passa a valer nas próximas mensagens.
           </p>
@@ -194,7 +193,7 @@ export function Configuracoes() {
               id="cfg-ai-model"
               value={aiModel}
               onChange={(e) => setAiModel(e.target.value === 'fast' ? 'fast' : 'reasoning')}
-              className="h-9 rounded-md border border-[#D8C4AA] bg-[#F5F0E7] px-3 text-sm text-[#49392F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B3925B]"
+              className="h-9 rounded-md border border-surface-border bg-white px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
             >
               {AI_MODEL_TIERS.map((t) => (
                 <option key={t.value} value={t.value}>
@@ -203,18 +202,18 @@ export function Configuracoes() {
               ))}
             </select>
           </div>
-          <p className="text-[11px] text-[#49392F]/50">
+          <p className="text-[11px] text-ink-soft/80">
             {AI_MODEL_TIERS.find((t) => t.value === aiModel)?.hint}
           </p>
         </CardContent>
       </Card>
 
       {/* Logomarca */}
-      <Card className="bg-white border-[#D8C4AA]">
+      <Card className="bg-white border-surface-border shadow-subtle">
         <CardContent className="p-4 space-y-4">
-          <p className="font-semibold text-[#49392F]">Logomarca do Connect</p>
+          <p className="font-semibold text-petro">Logomarca do Connect</p>
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-xl border border-[#D8C4AA] bg-[#F5F0E7] flex items-center justify-center overflow-hidden shrink-0">
+            <div className="w-16 h-16 rounded-xl border border-surface-border bg-surface-page flex items-center justify-center overflow-hidden shrink-0">
               {logoUrl ? (
                 <img
                   src={logoUrl}
@@ -224,7 +223,7 @@ export function Configuracoes() {
                   className="object-contain"
                 />
               ) : (
-                <ImageIcon className="w-6 h-6 text-[#D8C4AA]" />
+                <ImageIcon className="w-6 h-6 text-ink-soft/60" aria-hidden="true" />
               )}
             </div>
             <div className="flex-1 grid gap-1.5">
@@ -235,7 +234,7 @@ export function Configuracoes() {
                 value={logoUrl}
                 onChange={(e) => setLogoUrl(e.target.value)}
                 placeholder="https://…"
-                className="bg-[#F5F0E7] border-[#D8C4AA]"
+                className="bg-white border-surface-border focus-visible:ring-champagne"
               />
             </div>
             {logoUrl && (
@@ -250,7 +249,7 @@ export function Configuracoes() {
               </Button>
             )}
           </div>
-          <p className="text-[11px] text-[#49392F]/50">
+          <p className="text-[11px] text-ink-soft/80">
             Cole a URL de uma imagem hospedada (por exemplo, um link público). A troca é imediata,
             sem código.
           </p>
@@ -260,7 +259,7 @@ export function Configuracoes() {
       <Button
         onClick={save}
         disabled={saving}
-        className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+        className="bg-champagne hover:bg-champagne-dark text-white"
       >
         {saving ? (
           <Loader2 className="w-4 h-4 mr-2 animate-spin" />

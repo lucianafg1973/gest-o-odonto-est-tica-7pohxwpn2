@@ -6,9 +6,7 @@ import {
   GraduationCap,
   MessagesSquare,
   ClipboardList,
-  BarChart3,
   Users,
-  CalendarDays,
   Megaphone,
   FileBarChart,
   Plug,
@@ -24,17 +22,19 @@ import { cn } from '@/lib/utils'
 import { ConnectMobileNav } from '@/components/connect/ConnectMobileNav'
 
 /* =====================================================================
- * LFG CONNECT AI — shell próprio (Fase 1), visual marfim/areia/dourado
- * Módulos futuros visíveis como "Em breve" SEM dados fictícios.
- * NÃO altera a identidade visual nem a navegação do LFG Clinic.
+ * LFG CONNECT AI — shell próprio (Fase 1), identidade petróleo/champagne
+ * do LFG Clinic. Módulos futuros visíveis como "Em breve" SEM dados
+ * fictícios. A agenda oficial é a agenda interna do LFG Clinic.
  * ===================================================================== */
 
+/** Legado da paleta antiga (marfim/areia/dourado/terracota/marrom): mesmas
+ * chaves, valores remapeados para os tokens petróleo/champagne atuais. */
 export const CONNECT_COLORS = {
-  marfim: '#F5F0E7',
-  areia: '#D8C4AA',
-  dourado: '#B3925B',
-  terracota: '#AB7056',
-  marrom: '#49392F',
+  marfim: '#F5F7F8',
+  areia: '#E2E8E7',
+  dourado: '#B49A73',
+  terracota: '#173D3B',
+  marrom: '#173D3B',
 }
 
 /** Módulos Fase 2/3 — apenas marcados como "Em breve" (sem dados fictícios). */
@@ -42,21 +42,18 @@ export const CONNECT_FUTURE_MODULES = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Conversas', icon: MessageCircle },
   { label: 'Leads', icon: Users },
-  { label: 'Agenda', icon: CalendarDays },
   { label: 'Campanhas', icon: Megaphone },
   { label: 'Relatórios', icon: FileBarChart },
-  { label: 'Integrações (WhatsApp e Google Agenda)', icon: Plug },
+  { label: 'Integrações (WhatsApp)', icon: Plug },
 ] as const
 
 export const FUTURE_MODULE_LABELS: Record<string, string> = {
   Dashboard: 'Acompanhe os resultados do atendimento automático.',
   Conversas: 'Central das conversas de WhatsApp (Fase 2 — quando o WhatsApp real for conectado).',
   Leads: 'Funil completo de leads com os 14 status (Fase 2).',
-  Agenda: 'Google Agenda integrado (Fase 2).',
   Campanhas: 'Envio real de campanhas por WhatsApp (Fase 2).',
   Relatórios: 'Relatórios periódicos de atendimento (Fase 3).',
-  'Integrações (WhatsApp e Google Agenda)':
-    'Conexão oficial do WhatsApp Business e do Google Agenda (Fase 2).',
+  'Integrações (WhatsApp)': 'Conexão oficial do WhatsApp Business (Fase 2).',
 }
 
 interface ConnectNavUser {
@@ -94,18 +91,18 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
     location.pathname === path || location.pathname.startsWith(path + '/')
 
   return (
-    <div className="min-h-dvh flex bg-[#F5F0E7]">
+    <div className="min-h-dvh flex bg-surface-page">
       {/* Sidebar desktop */}
-      <aside className="hidden md:flex flex-col w-64 bg-[#49392F] fixed inset-y-0 left-0 z-30">
-        <div className="flex items-center gap-3 px-5 py-6">
-          <div className="w-10 h-10 rounded-xl bg-[#B3925B] flex items-center justify-center">
-            <Sparkles className="w-5 h-5 text-white" />
+      <aside className="hidden md:flex flex-col w-64 bg-petro fixed inset-y-0 left-0 z-30">
+        <div className="flex items-center gap-3 px-5 py-5">
+          <div className="w-10 h-10 rounded-xl bg-champagne flex items-center justify-center">
+            <Sparkles className="w-5 h-5 text-petro" />
           </div>
           <div>
-            <h1 className="font-serif-title font-bold text-lg text-[#F5F0E7] leading-none">
+            <h1 className="font-serif-title font-bold text-lg text-white leading-none">
               LFG Connect
             </h1>
-            <p className="text-[10px] text-[#D8C4AA] tracking-wider uppercase mt-1">Connect AI</p>
+            <p className="text-[10px] text-champagne tracking-wider uppercase mt-1">Connect AI</p>
           </div>
         </div>
         <nav className="px-3 space-y-1 flex-1 min-h-0 overflow-y-auto">
@@ -116,8 +113,8 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
               className={cn(
                 'flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors',
                 isActive(item.path)
-                  ? 'bg-[#B3925B]/25 text-[#F5F0E7] font-semibold'
-                  : 'text-[#D8C4AA]/80 hover:bg-white/5 hover:text-[#F5F0E7]',
+                  ? 'bg-champagne/25 text-white font-semibold'
+                  : 'text-white/75 hover:bg-white/5 hover:text-white',
               )}
             >
               <item.icon className="w-4 h-4" />
@@ -125,13 +122,13 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
           <div className="pt-4 mt-4 border-t border-white/10">
-            <p className="px-3.5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-[#D8C4AA]/60">
+            <p className="px-3.5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-white/40">
               Em breve
             </p>
             {CONNECT_FUTURE_MODULES.map((m) => (
               <div
                 key={m.label}
-                className="flex items-center gap-3 px-3.5 py-2 text-sm text-[#D8C4AA]/40 cursor-not-allowed"
+                className="flex items-center gap-3 px-3.5 py-2 text-sm text-white/35 cursor-not-allowed"
                 title="Disponível na próxima fase"
               >
                 <m.icon className="w-4 h-4" />
@@ -144,12 +141,12 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
         <div className="p-4 border-t border-white/10">
           <Button
             variant="ghost"
-            className="w-full justify-start text-[#D8C4AA] hover:text-white hover:bg-white/5"
+            className="w-full justify-start text-white/75 hover:text-white hover:bg-white/5"
             onClick={() => navigate('/')}
           >
             <Home className="w-4 h-4 mr-2" /> Voltar ao LFG Clinic
           </Button>
-          <p className="px-1 mt-2 text-[10px] text-[#D8C4AA]/50 truncate">
+          <p className="px-1 mt-2 text-[10px] text-white/45 truncate">
             {user?.name || user?.email || ''}
           </p>
         </div>
@@ -159,12 +156,12 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
       <ConnectMobileNav />
 
       <div className="flex-1 md:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 bg-[#F5F0E7]/90 backdrop-blur-md border-b border-[#D8C4AA] px-4 md:px-8 py-3 flex items-center justify-between">
+        <header className="sticky top-0 z-20 bg-surface-page/90 backdrop-blur-md border-b border-surface-border px-4 md:px-8 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden text-[#49392F] shrink-0"
+              className="md:hidden text-ink shrink-0"
               onClick={() => {
                 const ev = new CustomEvent('connect:toggle-nav')
                 window.dispatchEvent(ev)
@@ -173,10 +170,10 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
             >
               <ArrowLeft className="w-5 h-5 rotate-180" />
             </Button>
-            <h1 className="font-serif-title text-lg md:text-xl font-bold text-[#49392F] truncate">
+            <h1 className="font-serif-title text-lg md:text-xl font-bold text-ink truncate">
               {title}
             </h1>
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#AB7056] bg-[#AB7056]/10 rounded-full px-2 py-0.5">
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-champagne-dark bg-champagne-light rounded-full px-2 py-0.5">
               <Bot className="w-3 h-3" /> Fase 1
             </span>
           </div>
@@ -186,7 +183,7 @@ export function ConnectShell({ children }: { children: React.ReactNode }) {
               asChild
               variant="outline"
               size="sm"
-              className="border-[#B3925B] text-[#49392F] bg-white/60 hover:bg-[#B3925B]/15 hover:text-[#49392F] focus-visible:ring-[#B3925B]"
+              className="border-champagne text-petro bg-white/70 hover:bg-champagne-light hover:text-petro focus-visible:ring-champagne"
             >
               <Link to="/" aria-label="Voltar ao LFG Clinic">
                 <ArrowLeft className="w-4 h-4 mr-1" aria-hidden="true" />
@@ -207,7 +204,7 @@ export function ConnectPauseBadge() {
   const { paused } = useConnectSettingsContext()
   if (!paused) return null
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#AB7056] rounded-full px-3 py-1">
+    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-alert rounded-full px-3 py-1">
       <Bot className="w-3.5 h-3.5" /> IA em pausa
     </span>
   )
@@ -286,8 +283,8 @@ export function ConnectRoute() {
 
   if (loading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[#F5F0E7]">
-        <div className="animate-spin w-8 h-8 border-2 border-[#B3925B] border-t-transparent rounded-full" />
+      <div className="min-h-dvh flex items-center justify-center bg-surface-page">
+        <div className="animate-spin w-8 h-8 border-2 border-champagne border-t-transparent rounded-full" />
       </div>
     )
   }
@@ -307,7 +304,10 @@ export function ConnectRoute() {
 /** Link discreto de volta ao LFG Clinic (usado dentro das páginas). */
 export function ConnectBackToClinic() {
   return (
-    <Link to="/" className="text-xs text-[#AB7056] hover:underline inline-flex items-center gap-1">
+    <Link
+      to="/"
+      className="text-xs text-petro hover:text-champagne-dark hover:underline inline-flex items-center gap-1"
+    >
       <ArrowLeft className="w-3 h-3" /> LFG Clinic
     </Link>
   )

@@ -47,6 +47,7 @@ export default {
           DEFAULT: '#B49A73',
           light: '#F3EDE2',
           soft: '#CBB795',
+          dark: '#8F774F',
         },
         ink: {
           DEFAULT: '#202B33',

@@ -185,22 +185,22 @@ export function Simulador() {
           simulador não escreve na agenda; grava só conversas is_simulation=true). */}
       <div
         role="status"
-        className="lg:col-span-2 flex items-start gap-2.5 rounded-lg border border-[#B3925B]/50 bg-[#FAF3E3] px-3.5 py-2.5"
+        className="lg:col-span-2 flex items-start gap-2.5 rounded-lg border border-champagne/50 bg-champagne-soft px-3.5 py-2.5"
       >
-        <FlaskConical className="w-4 h-4 mt-0.5 shrink-0 text-[#B3925B]" aria-hidden />
-        <p className="text-xs leading-relaxed text-[#49392F]">
+        <FlaskConical className="w-4 h-4 mt-0.5 shrink-0 text-champagne-dark" aria-hidden />
+        <p className="text-xs leading-relaxed text-ink">
           <span className="font-semibold">Ambiente de simulação.</span> As respostas da Geovanna
           aqui são de teste: nenhuma consulta real é registrada na agenda, nenhum lead ou paciente é
           criado — apenas a conversa de treino fica registrada para consulta posterior.
         </p>
       </div>
       {/* Coluna de conversa */}
-      <Card className="bg-white border-[#D8C4AA] flex flex-col h-[70dvh]">
+      <Card className="bg-white border-surface-border shadow-subtle flex flex-col h-[70dvh]">
         <CardContent className="flex-1 overflow-y-auto p-4 space-y-3">
           {msgs.length === 0 && (
             <div className="h-full flex flex-col items-center justify-center text-center gap-2 py-10">
-              <Bot className="w-10 h-10 text-[#B3925B]" />
-              <p className="text-sm text-[#49392F]/60 max-w-xs">
+              <Bot className="w-10 h-10 text-champagne" />
+              <p className="text-sm text-ink-soft max-w-xs">
                 Converse com a Geovanna como se fosse uma cliente. A simulação é isolada — nada é
                 gravado em leads, pacientes ou agenda.
               </p>
@@ -212,7 +212,7 @@ export function Simulador() {
               className={cn('flex gap-2', m.direction === 'in' ? 'justify-end' : 'justify-start')}
             >
               {m.direction === 'out' && (
-                <div className="w-7 h-7 rounded-full bg-[#B3925B] flex items-center justify-center shrink-0 mt-1">
+                <div className="w-7 h-7 rounded-full bg-champagne flex items-center justify-center shrink-0 mt-1">
                   <Bot className="w-4 h-4 text-white" />
                 </div>
               )}
@@ -220,14 +220,14 @@ export function Simulador() {
                 className={cn(
                   'max-w-[80%] rounded-2xl px-3.5 py-2 text-sm whitespace-pre-line',
                   m.direction === 'in'
-                    ? 'bg-[#AB7056] text-white rounded-br-sm'
-                    : 'bg-[#F5F0E7] text-[#49392F] rounded-bl-sm border border-[#D8C4AA]',
+                    ? 'bg-petro text-white rounded-br-sm'
+                    : 'bg-surface-page text-ink rounded-bl-sm border border-surface-border',
                 )}
               >
                 {m.text || <Loader2 className="w-3 h-3 animate-spin inline-block" />}
                 {m.direction === 'out' && !m.pending && (
                   <button
-                    className="block mt-1 text-[10px] text-[#AB7056] hover:underline"
+                    className="block mt-1 text-[10px] text-champagne-dark hover:underline"
                     onClick={() => {
                       setCorrigirDe(m.text)
                       setCorrigirTexto('')
@@ -239,7 +239,7 @@ export function Simulador() {
                 )}
               </div>
               {m.direction === 'in' && (
-                <div className="w-7 h-7 rounded-full bg-[#49392F] flex items-center justify-center shrink-0 mt-1">
+                <div className="w-7 h-7 rounded-full bg-petro flex items-center justify-center shrink-0 mt-1">
                   <User className="w-4 h-4 text-white" />
                 </div>
               )}
@@ -247,7 +247,7 @@ export function Simulador() {
           ))}
           <div ref={bottomRef} />
         </CardContent>
-        <div className="border-t border-[#D8C4AA] p-3 flex gap-2 items-end">
+        <div className="border-t border-surface-border p-3 flex gap-2 items-end">
           <Textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -260,12 +260,12 @@ export function Simulador() {
             rows={2}
             placeholder="Escreva como uma cliente escreveria…"
             aria-label="Mensagem para a Geovanna"
-            className="bg-[#F5F0E7] border-[#D8C4AA] resize-none"
+            className="bg-surface-page border-surface-border resize-none"
           />
           <Button
             onClick={send}
             disabled={sending || !input.trim()}
-            className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white shrink-0"
+            className="bg-champagne hover:bg-champagne-dark text-white shrink-0"
             aria-label="Enviar mensagem"
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -275,15 +275,15 @@ export function Simulador() {
 
       {/* Coluna de configuração + painel */}
       <div className="space-y-4">
-        <Card className="bg-white border-[#D8C4AA]">
+        <Card className="bg-white border-surface-border shadow-subtle">
           <CardContent className="p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold text-[#49392F]">Cenário da simulação</p>
+              <p className="text-sm font-semibold text-ink">Cenário da simulação</p>
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={novaConversa}
-                className="text-[#AB7056] h-7"
+                className="text-champagne-dark h-7"
               >
                 <RefreshCw className="w-3 h-3 mr-1" /> Nova
               </Button>
@@ -291,7 +291,7 @@ export function Simulador() {
             <div className="grid gap-1.5">
               <Label htmlFor="sim-proc">Procedimento de interesse</Label>
               <Select value={procedimento} onValueChange={setProcedimento}>
-                <SelectTrigger id="sim-proc" className="bg-[#F5F0E7] border-[#D8C4AA]">
+                <SelectTrigger id="sim-proc" className="bg-surface-page border-surface-border">
                   <SelectValue placeholder="Selecione (opcional)" />
                 </SelectTrigger>
                 <SelectContent>
@@ -306,7 +306,7 @@ export function Simulador() {
             <div className="grid gap-1.5">
               <Label htmlFor="sim-unidade">Unidade</Label>
               <Select value={unidade} onValueChange={setUnidade}>
-                <SelectTrigger id="sim-unidade" className="bg-[#F5F0E7] border-[#D8C4AA]">
+                <SelectTrigger id="sim-unidade" className="bg-surface-page border-surface-border">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -321,7 +321,7 @@ export function Simulador() {
             <div className="grid gap-1.5">
               <Label htmlFor="sim-perfil">Perfil da cliente</Label>
               <Select value={perfil} onValueChange={setPerfil}>
-                <SelectTrigger id="sim-perfil" className="bg-[#F5F0E7] border-[#D8C4AA]">
+                <SelectTrigger id="sim-perfil" className="bg-surface-page border-surface-border">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -336,36 +336,36 @@ export function Simulador() {
           </CardContent>
         </Card>
 
-        <Card className="bg-white border-[#D8C4AA]">
+        <Card className="bg-white border-surface-border shadow-subtle">
           <CardContent className="p-4 space-y-2.5">
-            <p className="text-sm font-semibold text-[#49392F] flex items-center gap-1.5">
-              <Wrench className="w-4 h-4 text-[#B3925B]" /> Estado da conversa
+            <p className="text-sm font-semibold text-ink flex items-center gap-1.5">
+              <Wrench className="w-4 h-4 text-champagne-dark" /> Estado da conversa
             </p>
             <dl className="text-xs space-y-1.5">
               <div className="flex justify-between gap-2">
-                <dt className="text-[#49392F]/60">Intenção</dt>
-                <dd className="text-right text-[#49392F] font-medium">{painel.intencao}</dd>
+                <dt className="text-ink-soft">Intenção</dt>
+                <dd className="text-right text-ink font-medium">{painel.intencao}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-[#49392F]/60">Procedimento</dt>
-                <dd className="text-right text-[#49392F] font-medium">{procedimento || '—'}</dd>
+                <dt className="text-ink-soft">Procedimento</dt>
+                <dd className="text-right text-ink font-medium">{procedimento || '—'}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-[#49392F]/60">Status sugerido</dt>
-                <dd className="text-right text-[#49392F] font-medium">
+                <dt className="text-ink-soft">Status sugerido</dt>
+                <dd className="text-right text-ink font-medium">
                   {painel.status.replace(/_/g, ' ')}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-[#49392F]/60">Próxima ação</dt>
-                <dd className="text-right text-[#49392F] font-medium">{painel.proxima}</dd>
+                <dt className="text-ink-soft">Próxima ação</dt>
+                <dd className="text-right text-ink font-medium">{painel.proxima}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-[#49392F]/60">Precisa humano</dt>
-                <dd className="text-right font-medium text-[#AB7056]">{painel.humano}</dd>
+                <dt className="text-ink-soft">Precisa humano</dt>
+                <dd className="text-right font-medium text-alert">{painel.humano}</dd>
               </div>
             </dl>
-            <p className="text-[10px] text-[#49392F]/40 pt-1">
+            <p className="text-[10px] text-ink-soft/80 pt-1">
               Conhecimentos utilizados aparecem na auditoria (connect_ai_audit) — sem exposição do
               raciocínio interno da IA.
             </p>
@@ -374,22 +374,22 @@ export function Simulador() {
 
         {/* Correção → rascunho */}
         {corrigirDe !== null && (
-          <Card className="bg-[#F5F0E7] border-[#AB7056]/40">
+          <Card className="bg-champagne-soft border-champagne/40">
             <CardContent className="p-4 space-y-2">
-              <p className="text-sm font-semibold text-[#49392F]">Corrigir resposta</p>
-              <p className="text-[11px] text-[#49392F]/60 line-clamp-3">{corrigirDe}</p>
+              <p className="text-sm font-semibold text-ink">Corrigir resposta</p>
+              <p className="text-[11px] text-ink-soft line-clamp-3">{corrigirDe}</p>
               <Input
                 value={corrigirTexto}
                 onChange={(e) => setCorrigirTexto(e.target.value)}
                 placeholder="Como a Geovanna deveria ter respondido?"
                 aria-label="Resposta correta"
-                className="bg-white border-[#D8C4AA]"
+                className="bg-white border-surface-border"
               />
               <div className="flex gap-2">
                 <Button
                   size="sm"
                   onClick={criarCorrecao}
-                  className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+                  className="bg-champagne hover:bg-champagne-dark text-white"
                 >
                   Salvar rascunho
                 </Button>

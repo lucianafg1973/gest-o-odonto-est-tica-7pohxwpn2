@@ -2,7 +2,7 @@ import pb from '@/lib/pocketbase/client'
 
 /* =====================================================================
  * LFG CONNECT AI — serviço das coleções connect_* (Fase 1)
- * Fase 1 SEM WhatsApp real nem Google Agenda: o contato é 'simulado'.
+ * Fase 1 SEM WhatsApp real: o contato é 'simulado'; agenda oficial é a interna.
  * NUNCA grava em leads/patients/appointments.
  * ===================================================================== */
 

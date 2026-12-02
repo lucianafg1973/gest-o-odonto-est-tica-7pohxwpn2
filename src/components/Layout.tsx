@@ -19,6 +19,7 @@ import {
   Settings,
   LogOut,
   Menu,
+  ClipboardList,
   Sparkles,
   PanelLeftClose,
   PanelLeftOpen,
@@ -55,7 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Agenda', path: '/agenda', icon: Calendar },
       { label: 'Pacientes', path: '/pacientes', icon: Users },
-      { label: 'Planejamento', path: '/vendas', icon: FileText },
+      { label: 'Planejamento', path: '/vendas', icon: ClipboardList },
       { label: 'Documentos', path: '/lfg-intelligence', icon: FileText },
     ],
   },
@@ -187,10 +188,10 @@ export function Layout() {
 
   const renderGroupLabel = (label: string) =>
     collapsed ? (
-      <div className="mx-auto my-2 h-px w-6 bg-white/15" aria-hidden="true" />
+      <div className="mx-auto my-1.5 h-px w-6 bg-white/15" aria-hidden="true" />
     ) : (
       <p
-        className="px-2.5 mb-0.5 mt-2 text-[10px] font-semibold uppercase tracking-wider text-white/45"
+        className="px-2.5 mb-0.5 mt-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/55"
         aria-hidden="true"
       >
         {label}

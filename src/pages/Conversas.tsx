@@ -100,94 +100,96 @@ export default function Conversas() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white p-6 rounded-2xl border border-[#EDE3D8] shadow-subtle">
-        <h2 className="font-serif-title text-xl font-bold text-[#2D1B14]">
-          LFG CONNECT — Comunicação & Relacionamento
-        </h2>
-        <p className="text-xs text-[#6B4F42] mt-1">
+      {/* Cabeçalho compacto — um único título na página */}
+      <div>
+        <p className="text-sm text-ink-soft">
           Histórico de conversas, templates automáticos e campanhas.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="card-warm lg:col-span-2">
-          <CardHeader className="border-b border-[#EDE3D8] pb-3">
-            <CardTitle className="font-serif-title text-base text-[#2D1B14]">
-              Templates de Mensagens
-            </CardTitle>
+          <CardHeader className="border-b border-surface-border pb-3">
+            <CardTitle className="text-base text-petro">Templates de Mensagens</CardTitle>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            <Select value={selectedPatient} onValueChange={setSelectedPatient}>
-              <SelectTrigger className="bg-[#FFFDF9] border-[#EDE3D8]">
-                <SelectValue placeholder="Selecione um paciente" />
-              </SelectTrigger>
-              <SelectContent>
-                {patients.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="grid gap-1.5">
+              <label htmlFor="conversas-paciente" className="text-xs font-medium text-ink">
+                Paciente
+              </label>
+              <Select value={selectedPatient} onValueChange={setSelectedPatient}>
+                <SelectTrigger id="conversas-paciente" className="bg-white border-surface-border">
+                  <SelectValue placeholder="Selecione um paciente" />
+                </SelectTrigger>
+                <SelectContent>
+                  {patients.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {templates.map((t) => (
                 <div
                   key={t.type}
-                  className="p-4 bg-[#FFFDF9] border border-[#EDE3D8] rounded-xl space-y-2"
+                  className="p-4 bg-surface-page border border-surface-border rounded-xl space-y-2"
                 >
                   <div className="flex items-center gap-2">
-                    <t.icon className="w-4 h-4 text-[#C66B4D]" />
-                    <span className="text-xs font-semibold text-[#2D1B14]">{t.label}</span>
+                    <t.icon className="w-4 h-4 text-champagne-dark" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-petro">{t.label}</span>
                   </div>
-                  <p className="text-[11px] text-[#6B4F42] line-clamp-2">{t.text}</p>
+                  <p className="text-[11px] text-ink-soft line-clamp-2">{t.text}</p>
                   <Button
                     size="sm"
-                    className="w-full btn-terracotta-gold text-xs"
+                    className="w-full bg-champagne hover:bg-champagne-dark text-white text-xs"
                     onClick={() => sendTemplate(t)}
                   >
-                    <Send className="w-3 h-3 mr-1" /> Enviar via WhatsApp
+                    <Send className="w-3 h-3 mr-1" aria-hidden="true" /> Enviar via WhatsApp
                   </Button>
                 </div>
               ))}
             </div>
-            <p className="text-[10px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
-              ⚠️ O envio automático de WhatsApp requer API externa não conectada. O sistema gera um
+            <p className="text-[10px] text-warn bg-champagne-light p-2 rounded-lg border border-champagne-soft">
+              O envio automático de WhatsApp requer API externa não conectada. O sistema gera um
               link wa.me para envio manual.
             </p>
           </CardContent>
         </Card>
 
         <Card className="card-warm">
-          <CardHeader className="border-b border-[#EDE3D8] pb-3">
-            <CardTitle className="font-serif-title text-base text-[#2D1B14] flex items-center gap-2">
-              <Cake className="w-4 h-4 text-[#D4AF37]" /> Aniversariantes
+          <CardHeader className="border-b border-surface-border pb-3">
+            <CardTitle className="text-base text-petro flex items-center gap-2">
+              <Cake className="w-4 h-4 text-champagne-dark" aria-hidden="true" /> Aniversariantes
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-3 space-y-2">
             {upcomingBirthdays.length === 0 ? (
-              <p className="text-xs text-[#6B4F42] py-4 text-center">Nenhum aniversário próximo.</p>
+              <p className="text-xs text-ink-soft py-4 text-center">Nenhum aniversário próximo.</p>
             ) : (
               upcomingBirthdays.map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between p-2 bg-[#FBF3DC]/50 rounded-lg"
+                  className="flex items-center justify-between p-2 bg-champagne-light/50 rounded-lg"
                 >
                   <div>
-                    <p className="text-xs font-semibold text-[#2D1B14]">{p.name}</p>
-                    <p className="text-[10px] text-[#6B4F42]">
+                    <p className="text-xs font-semibold text-ink">{p.name}</p>
+                    <p className="text-[10px] text-ink-soft">
                       {new Date(p.birth_date!).toLocaleDateString('pt-BR')}
                     </p>
                   </div>
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-[#C66B4D] text-xs"
+                    className="text-champagne-dark text-xs hover:bg-champagne-light hover:text-petro"
+                    aria-label={`Enviar mensagem de aniversário para ${p.name}`}
                     onClick={() => {
                       setSelectedPatient(p.id)
                       sendTemplate(templates[3])
                     }}
                   >
-                    <Cake className="w-3.5 h-3.5" />
+                    <Cake className="w-3.5 h-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               ))
@@ -197,9 +199,10 @@ export default function Conversas() {
       </div>
 
       <Card className="card-warm">
-        <CardHeader className="border-b border-[#EDE3D8] pb-3">
-          <CardTitle className="font-serif-title text-base text-[#2D1B14] flex items-center gap-2">
-            <MessageCircle className="w-4 h-4 text-[#C66B4D]" /> Histórico de Conversas
+        <CardHeader className="border-b border-surface-border pb-3">
+          <CardTitle className="text-base text-petro flex items-center gap-2">
+            <MessageCircle className="w-4 h-4 text-champagne-dark" aria-hidden="true" /> Histórico
+            de Conversas
           </CardTitle>
         </CardHeader>
         <CardContent className="pt-4">
@@ -207,19 +210,21 @@ export default function Conversas() {
             {conversations.map((c) => (
               <div
                 key={c.id}
-                className={`p-3 rounded-xl ${c.direction === 'saida' ? 'bg-[#FAF0EB] ml-8' : 'bg-[#FBF3DC] mr-8'}`}
+                className={`p-3 rounded-xl ${
+                  c.direction === 'saida' ? 'bg-petro-tint ml-8' : 'bg-champagne-light/60 mr-8'
+                }`}
               >
                 <div className="flex justify-between items-center mb-1">
-                  <span className="text-[10px] font-bold text-[#C66B4D] uppercase">
+                  <span className="text-[10px] font-bold text-champagne-dark uppercase">
                     {c.channel} — {c.direction}
                   </span>
-                  <span className="text-[10px] text-gray-400">
+                  <span className="text-[10px] text-ink-soft/70">
                     {new Date(c.created).toLocaleString('pt-BR')}
                   </span>
                 </div>
-                <p className="text-xs text-[#2D1B14]">{c.message_text}</p>
+                <p className="text-xs text-ink">{c.message_text}</p>
                 {c.expand?.patient && (
-                  <p className="text-[10px] text-[#6B4F42] mt-1">
+                  <p className="text-[10px] text-ink-soft mt-1">
                     Paciente: {c.expand.patient.name}
                   </p>
                 )}

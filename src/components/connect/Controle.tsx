@@ -203,33 +203,31 @@ export function Controle() {
   return (
     <div className="space-y-6">
       <header>
-        <h2 className="text-xl font-serif-title font-bold text-[#49392F]">
-          Controle de atendimento
-        </h2>
-        <p className="text-sm text-[#49392F]/70">
+        <h2 className="text-xl font-serif-title font-bold text-petro">Controle de atendimento</h2>
+        <p className="text-sm text-ink-soft">
           Pausa geral, por número e por conversa, transferência humana e retomada — tudo gravado nas
           coleções connect_* e auditado.
         </p>
       </header>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-[#49392F]/60 py-8 justify-center">
+        <div className="flex items-center gap-2 text-ink-soft py-8 justify-center">
           <Loader2 className="w-5 h-5 animate-spin" /> Carregando estado atual…
         </div>
       ) : (
         <>
           {/* Pausa geral */}
-          <Card className="bg-white border-[#D8C4AA]">
+          <Card className="bg-white border-surface-border">
             <CardContent className="p-4 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 {settings?.ai_paused ? (
-                  <Pause className="w-6 h-6 text-[#AB7056]" />
+                  <Pause className="w-6 h-6 text-alert" />
                 ) : (
-                  <Bot className="w-6 h-6 text-[#B3925B]" />
+                  <Bot className="w-6 h-6 text-champagne-dark" />
                 )}
                 <div>
-                  <p className="font-semibold text-[#49392F]">Pausa geral da IA</p>
-                  <p className="text-xs text-[#49392F]/60">
+                  <p className="font-semibold text-petro">Pausa geral da IA</p>
+                  <p className="text-xs text-ink-soft">
                     {settings?.ai_paused
                       ? 'A Geovanna está pausada para TODOS os contatos.'
                       : 'A Geovanna está ativa.'}
@@ -246,9 +244,9 @@ export function Controle() {
           </Card>
 
           {/* Pausa por número */}
-          <Card className="bg-white border-[#D8C4AA]">
+          <Card className="bg-white border-surface-border">
             <CardContent className="p-4 space-y-3">
-              <p className="font-semibold text-[#49392F]">Pausa por número</p>
+              <p className="font-semibold text-petro">Pausa por número</p>
               <div className="flex gap-2">
                 <Input
                   value={novoNumero}
@@ -257,33 +255,33 @@ export function Controle() {
                   inputMode="numeric"
                   autoComplete="off"
                   aria-label="Número para pausar"
-                  className="bg-[#F5F0E7] border-[#D8C4AA]"
+                  className="bg-white border-surface-border"
                 />
                 <Button
                   onClick={addNumero}
                   disabled={busy || !novoNumero.trim()}
-                  className="bg-[#B3925B] hover:bg-[#9C7E4D] text-white"
+                  className="bg-champagne hover:bg-champagne-dark text-white"
                 >
                   <Plus className="w-4 h-4 mr-1" /> Pausar
                 </Button>
               </div>
               {numeros.length === 0 ? (
-                <p className="text-xs text-[#49392F]/50">
+                <p className="text-xs text-ink-soft">
                   Nenhum número com controle individual ainda.
                 </p>
               ) : (
-                <ul className="divide-y divide-[#D8C4AA]/50">
+                <ul className="divide-y divide-surface-border/70">
                   {numeros.map((n) => (
                     <li key={n.id} className="flex items-center justify-between gap-3 py-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-[#49392F]">{BR_PHONE(n.number)}</p>
-                        <p className="text-[11px] text-[#49392F]/50">
+                        <p className="text-sm font-medium text-ink">{BR_PHONE(n.number)}</p>
+                        <p className="text-[11px] text-ink-soft">
                           {n.ai_paused ? 'IA pausada' : 'IA ativa'}
                           {n.active === false ? ' · número desativado' : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
-                        <label className="flex items-center gap-1.5 text-xs text-[#49392F]">
+                        <label className="flex items-center gap-1.5 text-xs text-ink">
                           <Switch
                             checked={!!n.ai_paused}
                             onCheckedChange={() => toggleNumber(n, 'ai_paused')}
@@ -292,7 +290,7 @@ export function Controle() {
                           />
                           Pausa
                         </label>
-                        <label className="flex items-center gap-1.5 text-xs text-[#49392F]">
+                        <label className="flex items-center gap-1.5 text-xs text-ink">
                           <Switch
                             checked={n.active !== false}
                             onCheckedChange={() => toggleNumber(n, 'active')}
@@ -310,29 +308,29 @@ export function Controle() {
           </Card>
 
           {/* Conversas (simulação, Fase 1) */}
-          <Card className="bg-white border-[#D8C4AA]">
+          <Card className="bg-white border-surface-border">
             <CardContent className="p-4 space-y-3">
-              <p className="font-semibold text-[#49392F]">
+              <p className="font-semibold text-petro">
                 Conversas de simulação{' '}
-                <span className="text-xs font-normal text-[#49392F]/50">
+                <span className="text-xs font-normal text-ink-soft">
                   (Fase 1 — sem WhatsApp real)
                 </span>
               </p>
               {conversas.length === 0 ? (
-                <p className="text-xs text-[#49392F]/50">
+                <p className="text-xs text-ink-soft">
                   Nenhuma conversa de simulação ainda. Abra o Simulador e converse com a Geovanna.
                 </p>
               ) : (
-                <ul className="divide-y divide-[#D8C4AA]/50">
+                <ul className="divide-y divide-surface-border/70">
                   {conversas.slice(0, 30).map((c) => (
                     <li key={c.id} className="py-2 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-[#49392F] truncate">
+                        <p className="text-sm font-medium text-ink truncate">
                           {c.source === 'simulacao' ? '🧪 Simulação' : BR_PHONE(c.contact || '')}
                           {c.interest_procedure ? ` · ${c.interest_procedure}` : ''}
                           {c.contact_name ? ` · ${c.contact_name}` : ''}
                         </p>
-                        <p className="text-[11px] text-[#49392F]/50">
+                        <p className="text-[11px] text-ink-soft">
                           {c.funnel_status?.replace(/_/g, ' ') || 'novo'} · atualizada{' '}
                           {new Date(c.updated || c.created).toLocaleString('pt-BR')}
                         </p>
@@ -359,7 +357,7 @@ export function Controle() {
                           disabled={busy}
                           className={cn(
                             'h-7 text-xs',
-                            c.human_takeover ? 'bg-[#AB7056] hover:bg-[#94604a] text-white' : '',
+                            c.human_takeover ? 'bg-alert hover:bg-alert/90 text-white' : '',
                           )}
                         >
                           <UserCheck className="w-3 h-3 mr-1" />
@@ -373,7 +371,7 @@ export function Controle() {
             </CardContent>
           </Card>
 
-          <p className="text-[11px] text-[#49392F]/40 flex items-center gap-1">
+          <p className="text-[11px] text-ink-soft/70 flex items-center gap-1">
             <ShieldAlert className="w-3 h-3" />
             Toda ação gera registro em connect_ai_audit (pausa geral, por número, por conversa,
             transferência e retomada).
