@@ -56,7 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Agenda', path: '/agenda', icon: Calendar },
       { label: 'Pacientes', path: '/pacientes', icon: Users },
       { label: 'Planejamento', path: '/vendas', icon: FileText },
-      { label: 'Documentos', path: '/lfg-intelligence', icon: Brain },
+      { label: 'Documentos', path: '/lfg-intelligence', icon: FileText },
     ],
   },
   {
@@ -190,7 +190,7 @@ export function Layout() {
       <div className="mx-auto my-2 h-px w-6 bg-white/15" aria-hidden="true" />
     ) : (
       <p
-        className="px-3 mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wider text-white/40"
+        className="px-2.5 mb-0.5 mt-2 text-[10px] font-semibold uppercase tracking-wider text-white/45"
         aria-hidden="true"
       >
         {label}
@@ -207,7 +207,7 @@ export function Layout() {
         title={collapsed ? leaf.label : undefined}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne/70 relative',
+          'group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne/70 relative',
           collapsed && 'justify-center px-0',
           active ? ACTIVE : IDLE,
         )}
@@ -224,7 +224,7 @@ export function Layout() {
       {/* Marca */}
       <div
         className={cn(
-          'shrink-0 flex items-center gap-3 px-4 py-4 border-b border-white/10',
+          'shrink-0 flex items-center gap-3 px-4 py-3 border-b border-white/10',
           collapsed && 'justify-center px-2',
         )}
       >
@@ -242,7 +242,7 @@ export function Layout() {
       {/* Grupos + itens extras */}
       <nav
         className={cn(
-          'flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]',
+          'flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.12)_transparent] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/10',
           collapsed && 'px-1.5',
         )}
         aria-label="Menu principal"
@@ -257,12 +257,12 @@ export function Layout() {
         ))}
         {/* Módulos existentes fora dos grupos temáticos — sem grupo próprio */}
         {NAV_EXTRA.map((leaf) => (
-          <div key={leaf.path} className="mt-2">
+          <div key={leaf.path} className="mt-1">
             {renderLeaf(leaf)}
           </div>
         ))}
         {/* LFG Connect AI — fixado no fim, sempre visível (comportamento preservado) */}
-        <div className="sticky bottom-0 mt-2 pt-2 pb-1 bg-gradient-to-t from-petro via-petro to-transparent">
+        <div className="sticky bottom-0 mt-1 pt-1.5 pb-0.5 bg-gradient-to-t from-petro via-petro to-transparent">
           {(() => {
             const item = connectNavItem
             const active = location.pathname.startsWith(item.path)
@@ -286,7 +286,7 @@ export function Layout() {
       </nav>
 
       {/* Perfil no rodapé */}
-      <div className="shrink-0 border-t border-white/10 p-3">
+      <div className="shrink-0 border-t border-white/10 p-2.5">
         <div
           className={cn(
             'flex items-center gap-2.5 rounded-lg px-2 py-2',
